@@ -76,6 +76,7 @@ type DashboardAttributionReplay =
         overlapMs: number;
       }>;
       longestPairOverlapMs: number;
+      maxObservedOverlapMs: number;
       interpretation: string;
     }
   | { status: "NOT_RECORDED"; reason: string };
@@ -536,6 +537,10 @@ async function replayDashboardAttribution(page: Page): Promise<DashboardAttribut
       return overlapMs > 0 ? [{ frameGap, longTask, overlapMs }] : [];
     }),
   );
+  const maxObservedOverlapMs = overlappingIntervals.reduce(
+    (maxOverlap, interval) => Math.max(maxOverlap, interval.overlapMs),
+    0,
+  );
   const longestPairOverlapMs =
     longestFrameGap && longestLongTask
       ? Math.max(
@@ -552,6 +557,7 @@ async function replayDashboardAttribution(page: Page): Promise<DashboardAttribut
     longestLongTask,
     overlappingIntervals,
     longestPairOverlapMs,
+    maxObservedOverlapMs,
     interpretation:
       "Same-navigation browser-clock intervals; overlap is temporal correlation, not proof of source, product cause, field INP, or Playwright driver actionability",
   };
