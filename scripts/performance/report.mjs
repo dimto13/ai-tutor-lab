@@ -109,7 +109,10 @@ for (const file of files) {
     dashboardAttributionReplays.push({
       profile,
       status: "NOT_RECORDED",
-      reason: String(dashboardReplay?.reason ?? "Missing dashboard diagnostic replay").slice(0, 500),
+      reason: String(dashboardReplay?.reason ?? "Missing dashboard diagnostic replay").slice(
+        0,
+        500,
+      ),
     });
   }
   if (
