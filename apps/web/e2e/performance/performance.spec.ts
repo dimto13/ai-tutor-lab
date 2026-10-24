@@ -507,11 +507,17 @@ async function replayDashboardAttribution(page: Page): Promise<DashboardAttribut
   });
   await expect(page.getByRole("heading", { name: "Meine Trainings" })).toBeVisible();
   await page.evaluate(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
   );
   const snapshot = await page.evaluate(() => window.__perfDashboardAttribution?.stop());
   if (!snapshot?.longTaskSupported) {
-    return { status: "NOT_RECORDED", reason: "Dashboard long-task observer unsupported or missing" };
+    return {
+      status: "NOT_RECORDED",
+      reason: "Dashboard long-task observer unsupported or missing",
+    };
   }
   const longestFrameGap = snapshot.frameGaps.reduce<DashboardInterval | null>(
     (longest, item) => (!longest || item.durationMs > longest.durationMs ? item : longest),
@@ -659,8 +665,10 @@ async function runProfile(
 for (const profile of profiles) {
   test(profile.name + ": three cold production-artifact samples", async ({ browser }, testInfo) => {
     test.setTimeout(240_000);
-    const { rows, landingActionabilityReplay, dashboardAttributionReplay } = await runProfile(browser, profile, (name) =>
-      testInfo.outputPath(name),
+    const { rows, landingActionabilityReplay, dashboardAttributionReplay } = await runProfile(
+      browser,
+      profile,
+      (name) => testInfo.outputPath(name),
     );
     await writeFile(
       testInfo.outputPath(profile.name + "-samples.json"),
