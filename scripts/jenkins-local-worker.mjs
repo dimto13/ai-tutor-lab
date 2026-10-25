@@ -137,7 +137,8 @@ export function assertQaRepairEvidence(task, pr, evidence) {
     pr.headRefName !== task.branch ||
     pr.headRefOid !== task.qaHeadSha ||
     pr.baseRefName !== "main" ||
-    pr.headRepositoryOwner?.login !== "dimto13"
+    pr.headRepositoryOwner?.login !== "dimto13" ||
+    pr.headRepository?.name !== "ai-tutor-lab"
   )
     throw new Error("QA_REPAIR_PR_MISMATCH: pinned existing owner PR/head required");
   if (
@@ -160,7 +161,7 @@ async function verifyQaRepairLive(task) {
     "--repo",
     repository,
     "--json",
-    "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner",
+    "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner,headRepository",
   ]);
   const commentId = task.qaEvidence.split("#issuecomment-")[1];
   const evidence = await json(["api", `repos/${repository}/issues/comments/${commentId}`]);
@@ -363,6 +364,8 @@ async function stillAssigned(task) {
   if (digest(parseDispatch(control.body)) !== digest(task))
     throw new Error("DISPATCH_CHANGED: preserve work, no push");
   await validateIssue(task);
+  if ((await protectedRefs())[0] !== task.basisMain)
+    throw new Error("STALE_DISPATCH_BASIS: main moved before publication");
   await verifyQaRepairLive(task);
   return control;
 }
@@ -563,7 +566,7 @@ async function main() {
         "--repo",
         repository,
         "--json",
-        "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner,comments,reviews,statusCheckRollup,url",
+        "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner,headRepository,comments,reviews,statusCheckRollup,url",
       ])
     : null;
   await verifyQaRepairLive(task);
