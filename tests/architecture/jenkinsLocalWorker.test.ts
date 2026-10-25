@@ -8,6 +8,7 @@ import {
   assertResult,
   buildPrompt,
   nextAction,
+  assertQaRepairEvidence,
   parseDispatch,
   repairDigest,
   reviewInput,
@@ -72,6 +73,113 @@ test("protected refs, wrong issue branches and unsafe scopes are rejected", () =
   ])
     assert.throws(() => parseDispatch(body({ ...task, allowedPaths: [path] })), /INVALID_SCOPE/);
 });
+const qaHead = "e33259895a058f7ba18f962064f4af6cebe023c5";
+const qaTask = {
+  ...task,
+  issue: 575,
+  branch: "owner/tutor-live-learner-grounding",
+  action: "REPAIR",
+  pr: 602,
+  "head-sha": qaHead,
+  "qa-status": "AUTOMATED_FAIL",
+  "qa-fail-evidence":
+    "https://github.com/dimto13/ai-tutor-lab/issues/575#issuecomment-6403142584",
+};
+const qaPr = {
+  number: 602,
+  state: "OPEN",
+  headRefName: qaTask.branch,
+  headRefOid: qaHead,
+  baseRefName: "main",
+  headRepositoryOwner: { login: "dimto13" },
+};
+const qaEvidence = {
+  html_url: qaTask["qa-fail-evidence"],
+  issue_url: "https://api.github.com/repos/dimto13/ai-tutor-lab/issues/575",
+  user: { login: "dimto13" },
+  body: `PR #602 exact head ${qaHead}; 40 genuine local Gemma requests, AUTOMATED_FAIL.`,
+};
+test("QA-red existing owner branch requires explicit PR, head and owner issue evidence", () => {
+  const parsed = parseDispatch(body(qaTask));
+  assert.equal(parsed.branch, qaTask.branch);
+  assert.equal(parsed.prNumber, 602);
+  assert.equal(parsed.qaHeadSha, qaHead);
+  assert.doesNotThrow(() => assertQaRepairEvidence(parsed, qaPr, qaEvidence));
+  for (const field of ["pr", "head-sha", "qa-status", "qa-fail-evidence"]) {
+    const missing = { ...qaTask };
+    delete missing[field];
+    assert.throws(() => parseDispatch(body(missing)), /INVALID_QA_REPAIR_DISPATCH/);
+  }
+  for (const branch of ["owner/unverified", "owner/575-other;echo", "main", "deploy", "chat3/575-qa"]) {
+    assert.throws(
+      () => parseDispatch(body({ ...qaTask, branch, pr: undefined })),
+      /INVALID_QA_REPAIR_DISPATCH|INVALID_DISPATCH_BRANCH/,
+    );
+  }
+  assert.throws(
+    () => parseDispatch(body({ ...qaTask, action: "IMPLEMENT" })),
+    /INVALID_QA_REPAIR_DISPATCH/,
+  );
+  assert.throws(
+    () => parseDispatch(body({ ...qaTask, "qa-status": "PASS" })),
+    /INVALID_QA_REPAIR_DISPATCH/,
+  );
+  assert.throws(
+    () => parseDispatch(body({ ...qaTask, "qa-fail-evidence": "https://example.com/fail" })),
+    /INVALID_QA_REPAIR_DISPATCH/,
+  );
+  assert.throws(() => parseDispatch(body(qaTask) + body(qaTask)), /DISPATCH_COUNT/);
+  assert.equal(parseDispatch(`\`\`\`json\n${body(qaTask)}\n\`\`\``), null);
+});
+test("QA-red repair fails closed on wrong PR, repo, stream, stale head and forged evidence", () => {
+  const parsed = parseDispatch(body(qaTask));
+  for (const patch of [
+    { number: 603 },
+    { state: "MERGED" },
+    { headRefName: "owner/575-other" },
+    { headRefOid: "f".repeat(40) },
+    { baseRefName: "deploy" },
+    { headRepositoryOwner: { login: "another-user" } },
+  ]) {
+    assert.throws(
+      () => assertQaRepairEvidence(parsed, { ...qaPr, ...patch }, qaEvidence),
+      /QA_REPAIR_PR_MISMATCH/,
+    );
+  }
+  for (const patch of [
+    { html_url: "https://github.com/dimto13/ai-tutor-lab/issues/575#issuecomment-1" },
+    { issue_url: "https://api.github.com/repos/dimto13/ai-tutor-lab/issues/576" },
+    { user: { login: "another-user" } },
+    { body: `PR #602 ${qaHead} QA not yet tested` },
+    { body: "PR #602 AUTOMATED_FAIL" },
+    { body: `PR #603 ${qaHead} AUTOMATED_FAIL` },
+  ]) {
+    assert.throws(
+      () => assertQaRepairEvidence(parsed, qaPr, { ...qaEvidence, ...patch }),
+      /QA_REPAIR_EVIDENCE_MISMATCH/,
+    );
+  }
+});
+test("green code CI never masks independently proven QA-red repair; pending CI blocks it", () => {
+  const parsed = parseDispatch(body(qaTask));
+  const pr = { ...qaPr, statusCheckRollup: checks };
+  assert.equal(nextAction(pr, [], {}, parsed), "REPAIR");
+  assert.equal(
+    nextAction(pr, [], { lastRepair: repairDigest(pr) }, parsed),
+    "WAIT_REPAIR_EVIDENCE",
+  );
+  assert.equal(nextAction(pr, [], {}, null), "WAIT_INTEGRATION");
+  assert.equal(
+    nextAction({ ...pr, statusCheckRollup: checks.map((c) => ({ ...c, status: "IN_PROGRESS" })) }, [], {}, parsed),
+    "WAIT_CI",
+  );
+  assert.equal(
+    nextAction({ ...pr, statusCheckRollup: [...checks, { ...checks[0], status: "IN_PROGRESS" }] }, [], {}, parsed),
+    "WAIT_CI",
+  );
+  assert.equal(nextAction({ ...pr, headRefOid: "f".repeat(40) }, [], {}, parsed), "WAIT_DISPATCH");
+});
+
 test("scope uses exact paths and bounded directory prefixes", () => {
   assert.doesNotThrow(() =>
     assertScope(
