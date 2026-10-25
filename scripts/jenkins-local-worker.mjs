@@ -127,15 +127,61 @@ export function updateWorkerSection(body, section) {
   );
 }
 
-export function nextAction(pr, reviews, state) {
+export function assertQaRepairEvidence(task, pr, evidence) {
+  if (!task.qaStatus) return;
+  if (
+    task.action !== "REPAIR" ||
+    !pr ||
+    pr.state !== "OPEN" ||
+    pr.number !== task.prNumber ||
+    pr.headRefName !== task.branch ||
+    pr.headRefOid !== task.qaHeadSha ||
+    pr.baseRefName !== "main" ||
+    pr.headRepositoryOwner?.login !== "dimto13"
+  )
+    throw new Error("QA_REPAIR_PR_MISMATCH: pinned existing owner PR/head required");
+  if (
+    evidence?.html_url !== task.qaEvidence ||
+    evidence?.user?.login !== "dimto13" ||
+    evidence?.issue_url !== `https://api.github.com/repos/${repository}/issues/${task.issue}` ||
+    !evidence?.body?.includes("AUTOMATED_FAIL") ||
+    !evidence.body.includes(task.qaHeadSha) ||
+    !evidence.body.includes(`#${task.prNumber}`)
+  )
+    throw new Error("QA_REPAIR_EVIDENCE_MISMATCH: owner QA failure on pinned head required");
+}
+
+async function verifyQaRepairLive(task) {
+  if (!task.qaStatus) return;
+  const pr = await json([
+    "pr", "view", String(task.prNumber), "--repo", repository, "--json",
+    "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner",
+  ]);
+  const commentId = task.qaEvidence.split("#issuecomment-")[1];
+  const evidence = await json(["api", `repos/${repository}/issues/comments/${commentId}`]);
+  assertQaRepairEvidence(task, pr, evidence);
+}
+
+export function nextAction(pr, reviews, state, task = null) {
   if (!pr) return "IMPLEMENT";
   if (pr.state !== "OPEN") return "WAIT_DISPATCH";
   const checks = requiredChecks.map((name) =>
     pr.statusCheckRollup?.find((check) => check.name === name),
   );
-  if (checks.some((check) => !check || check.status !== "COMPLETED")) return "WAIT_CI";
+  if (
+    checks.some((check) => !check || check.status !== "COMPLETED") ||
+    pr.statusCheckRollup?.some(
+      (check) => requiredChecks.includes(check.name) && check.status !== "COMPLETED",
+    )
+  )
+    return "WAIT_CI";
   const failed = checks.filter((check) => check.conclusion !== "SUCCESS");
   if (failed.length) {
+    return state.lastRepair === repairDigest(pr) ? "WAIT_REPAIR_EVIDENCE" : "REPAIR";
+  }
+  if (task?.qaStatus === "AUTOMATED_FAIL") {
+    if (pr.headRefOid !== task.qaHeadSha || pr.number !== task.prNumber)
+      return "WAIT_DISPATCH";
     return state.lastRepair === repairDigest(pr) ? "WAIT_REPAIR_EVIDENCE" : "REPAIR";
   }
   return reviews.length && state.lastReview !== digest(reviews) ? "REVIEW" : "WAIT_INTEGRATION";
@@ -313,6 +359,7 @@ async function stillAssigned(task) {
   if (digest(parseDispatch(control.body)) !== digest(task))
     throw new Error("DISPATCH_CHANGED: preserve work, no push");
   await validateIssue(task);
+  await verifyQaRepairLive(task);
   return control;
 }
 async function handoff(task, status, details) {
@@ -502,6 +549,8 @@ async function main() {
     "100",
   ]);
   if (matches.length > 1) throw new Error("DUPLICATE_PR");
+  if (task.qaStatus && (matches.length !== 1 || matches[0].number !== task.prNumber))
+    throw new Error("QA_REPAIR_PR_MISMATCH: no unique matching existing PR");
   const pr = matches.length
     ? await json([
         "pr",
@@ -510,9 +559,10 @@ async function main() {
         "--repo",
         repository,
         "--json",
-        "number,state,headRefOid,comments,reviews,statusCheckRollup,url",
+        "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner,comments,reviews,statusCheckRollup,url",
       ])
     : null;
+  await verifyQaRepairLive(task);
   const inline = pr
     ? (
         await gh([
@@ -534,7 +584,7 @@ async function main() {
   const statePath = join(stateHome, `issue-${task.issue}.json`);
   let state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : {};
   if (state.token && state.token !== task.token) state = {};
-  const selected = nextAction(pr, reviews, state);
+  const selected = nextAction(pr, reviews, state, task);
   const action =
     selected === "WAIT_CI"
       ? selected
