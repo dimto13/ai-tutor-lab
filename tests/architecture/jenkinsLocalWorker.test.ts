@@ -91,6 +91,7 @@ const qaPr = {
   headRefOid: qaHead,
   baseRefName: "main",
   headRepositoryOwner: { login: "dimto13" },
+  headRepository: { name: "ai-tutor-lab" },
 };
 const qaEvidence = {
   html_url: qaTask["qa-fail-evidence"],
@@ -145,6 +146,7 @@ test("QA-red repair fails closed on wrong PR, repo, stream, stale head and forge
     { headRefOid: "f".repeat(40) },
     { baseRefName: "deploy" },
     { headRepositoryOwner: { login: "another-user" } },
+    { headRepository: { name: "another-repository" } },
   ]) {
     assert.throws(
       () => assertQaRepairEvidence(parsed, { ...qaPr, ...patch }, qaEvidence),
