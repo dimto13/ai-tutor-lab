@@ -77,12 +77,30 @@ export function parseDispatch(body) {
     )
       throw new Error("INVALID_SCOPE: explicit application/package/test paths required");
   }
+  // A non-numbered owner branch requires a pinned, QA-red existing PR.
+  // The runner independently verifies the live PR and owner issue evidence.
+  const qaFields = ["pr", "head-sha", "qa-status", "qa-fail-evidence"];
+  const qaRepair = qaFields.some((field) => Object.hasOwn(data, field));
+  if (
+    qaRepair &&
+    (data.action !== "REPAIR" ||
+      !Number.isSafeInteger(data.pr) ||
+      data.pr < 1 ||
+      !/^[a-f0-9]{40}$/.test(data["head-sha"] ?? "") ||
+      data["qa-status"] !== "AUTOMATED_FAIL" ||
+      !new RegExp(
+        `^https://github\\.com/dimto13/ai-tutor-lab/issues/${data.issue}#issuecomment-[1-9][0-9]*$`,
+      ).test(data["qa-fail-evidence"] ?? ""))
+  )
+    throw new Error("INVALID_QA_REPAIR_DISPATCH");
   const token =
     data.token ?? createHash("sha256").update(JSON.stringify(data)).digest("hex").slice(0, 24);
   const branch = data.branch ?? `owner/${data.issue}-external-${token.slice(0, 12)}`;
+  const numberedBranch = new RegExp(`^owner/${data.issue}-[a-z0-9-]+$`).test(branch);
+  const existingOwnerBranch = /^owner\/[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?$/.test(branch);
   if (
     !/^[a-zA-Z0-9_-]{1,80}$/.test(token) ||
-    !new RegExp(`^owner/${data.issue}-[a-z0-9-]+$`).test(branch)
+    (!numberedBranch && !(qaRepair && existingOwnerBranch))
   )
     throw new Error("INVALID_DISPATCH_BRANCH");
   return {
@@ -95,6 +113,14 @@ export function parseDispatch(body) {
     acceptance: data.acceptance,
     dependencies: data.dependencies,
     basisMain: data["basis-main"],
+    ...(qaRepair
+      ? {
+          prNumber: data.pr,
+          qaHeadSha: data["head-sha"],
+          qaStatus: data["qa-status"],
+          qaEvidence: data["qa-fail-evidence"],
+        }
+      : {}),
   };
 }
 
