@@ -110,12 +110,18 @@ test("QA-red existing owner branch requires explicit PR, head and owner issue ev
     delete missing[field];
     assert.throws(() => parseDispatch(body(missing)), /INVALID_QA_REPAIR_DISPATCH/);
   }
-  for (const branch of ["owner/unverified", "owner/575-other;echo", "main", "deploy", "chat3/575-qa"]) {
-    assert.throws(
-      () => parseDispatch(body({ ...qaTask, branch, pr: undefined })),
-      /INVALID_QA_REPAIR_DISPATCH|INVALID_DISPATCH_BRANCH/,
-    );
+  for (const branch of ["owner/575-other;echo", "main", "deploy", "chat3/575-qa"]) {
+    assert.throws(() => parseDispatch(body({ ...qaTask, branch })), /INVALID_DISPATCH_BRANCH/);
   }
+  assert.throws(
+    () =>
+      assertQaRepairEvidence(
+        parseDispatch(body({ ...qaTask, branch: "owner/unverified" })),
+        qaPr,
+        qaEvidence,
+      ),
+    /QA_REPAIR_PR_MISMATCH/,
+  );
   assert.throws(
     () => parseDispatch(body({ ...qaTask, action: "IMPLEMENT" })),
     /INVALID_QA_REPAIR_DISPATCH/,
