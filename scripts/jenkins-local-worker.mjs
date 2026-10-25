@@ -154,7 +154,12 @@ export function assertQaRepairEvidence(task, pr, evidence) {
 async function verifyQaRepairLive(task) {
   if (!task.qaStatus) return;
   const pr = await json([
-    "pr", "view", String(task.prNumber), "--repo", repository, "--json",
+    "pr",
+    "view",
+    String(task.prNumber),
+    "--repo",
+    repository,
+    "--json",
     "number,state,headRefName,headRefOid,baseRefName,headRepositoryOwner",
   ]);
   const commentId = task.qaEvidence.split("#issuecomment-")[1];
@@ -180,8 +185,7 @@ export function nextAction(pr, reviews, state, task = null) {
     return state.lastRepair === repairDigest(pr) ? "WAIT_REPAIR_EVIDENCE" : "REPAIR";
   }
   if (task?.qaStatus === "AUTOMATED_FAIL") {
-    if (pr.headRefOid !== task.qaHeadSha || pr.number !== task.prNumber)
-      return "WAIT_DISPATCH";
+    if (pr.headRefOid !== task.qaHeadSha || pr.number !== task.prNumber) return "WAIT_DISPATCH";
     return state.lastRepair === repairDigest(pr) ? "WAIT_REPAIR_EVIDENCE" : "REPAIR";
   }
   return reviews.length && state.lastReview !== digest(reviews) ? "REVIEW" : "WAIT_INTEGRATION";

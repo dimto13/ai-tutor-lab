@@ -82,8 +82,7 @@ const qaTask = {
   pr: 602,
   "head-sha": qaHead,
   "qa-status": "AUTOMATED_FAIL",
-  "qa-fail-evidence":
-    "https://github.com/dimto13/ai-tutor-lab/issues/575#issuecomment-6403142584",
+  "qa-fail-evidence": "https://github.com/dimto13/ai-tutor-lab/issues/575#issuecomment-6403142584",
 };
 const qaPr = {
   number: 602,
@@ -176,11 +175,21 @@ test("green code CI never masks independently proven QA-red repair; pending CI b
   );
   assert.equal(nextAction(pr, [], {}, null), "WAIT_INTEGRATION");
   assert.equal(
-    nextAction({ ...pr, statusCheckRollup: checks.map((c) => ({ ...c, status: "IN_PROGRESS" })) }, [], {}, parsed),
+    nextAction(
+      { ...pr, statusCheckRollup: checks.map((c) => ({ ...c, status: "IN_PROGRESS" })) },
+      [],
+      {},
+      parsed,
+    ),
     "WAIT_CI",
   );
   assert.equal(
-    nextAction({ ...pr, statusCheckRollup: [...checks, { ...checks[0], status: "IN_PROGRESS" }] }, [], {}, parsed),
+    nextAction(
+      { ...pr, statusCheckRollup: [...checks, { ...checks[0], status: "IN_PROGRESS" }] },
+      [],
+      {},
+      parsed,
+    ),
     "WAIT_CI",
   );
   assert.equal(nextAction({ ...pr, headRefOid: "f".repeat(40) }, [], {}, parsed), "WAIT_DISPATCH");
