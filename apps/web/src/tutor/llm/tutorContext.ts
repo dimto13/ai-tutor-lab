@@ -86,7 +86,14 @@ export function buildTutorContext(
   const glossary = (scenario.audience?.glossaryConcepts ?? []).flatMap((key) => {
     const concept = getGlossaryConceptByKey(key);
     return concept
-      ? [{ term: concept.term, simple: concept.simple, advanced: concept.advanced }]
+      ? [
+          {
+            term: concept.term,
+            simple: concept.simple,
+            advanced: concept.advanced,
+            ...(concept.tutorIntent ? { tutorIntent: concept.tutorIntent } : {}),
+          },
+        ]
       : [];
   });
   return {

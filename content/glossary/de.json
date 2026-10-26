@@ -262,6 +262,7 @@
       "aliases": ["git commit", "Speicherpunkt"],
       "simple": "Ein Commit ist ein nachvollziehbarer Speicherpunkt der zuvor vorgemerkten Änderungen.",
       "advanced": "Ein Commit referenziert einen vollständigen Projektzustand, besitzt Metadaten und verweist auf seine Vorgänger. Die Commit-Nachricht beschreibt den Zweck der Änderung.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["vscode.activityBar.scm"]
     },
     {
@@ -358,6 +359,7 @@
       "aliases": ["MCP", "MCP Server", "MCP-Server"],
       "simple": "MCP ist ein offener Standard, über den ein KI-Agent auf zusätzliche Werkzeuge und Datenquellen zugreifen kann.",
       "advanced": "Ein MCP-Server stellt definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste. MCP erweitert damit die Reichweite des Agenten; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
+      "tutorIntent": "tool_question",
       "uiTargets": []
     },
     {
@@ -398,6 +400,7 @@
       "aliases": ["PR", "Änderungsvorschlag"],
       "simple": "Ein Pull Request bittet andere, die Änderungen eines Branches zu prüfen und anschließend zusammenzuführen.",
       "advanced": "Der Pull Request verbindet Base- und Head-Branch, Diff, Beschreibung, Review-Unterhaltungen und Prüfergebnisse. Er ist eine Plattformfunktion und kein eigener Git-Objekttyp.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["platform.pullRequests"]
     },
     {

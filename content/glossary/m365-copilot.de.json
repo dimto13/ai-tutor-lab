@@ -8,6 +8,7 @@
       "m365.library",
       "m365.create",
       "m365.agents",
+      "m365.grounding_modes",
       "ai.result",
       "ai.review",
       "ai.approval"
@@ -53,6 +54,15 @@
       "simple": "Agents sind auf bestimmte Aufgaben zugeschnittene Copilot-Varianten, zum Beispiel für Recherche oder Auswertung.",
       "advanced": "Ein Agent arbeitet mit einem festgelegten Aufgabenzuschnitt und den Berechtigungen der aufrufenden Identität. Auswahl und Zuschnitt ersetzen weder Quellenprüfung noch menschliche Freigabe. Der Trainingssimulator zeigt die Agent-Liste zur Orientierung.",
       "uiTargets": ["m365.nav.agents"]
+    },
+    {
+      "key": "m365.grounding_modes",
+      "term": "Work- und Web-Modus",
+      "aliases": ["Work oder Web", "Work-Modus", "Web-Modus"],
+      "simple": "Work kann freigegebenen Organisationskontext einbeziehen; Web verwendet diesen Kontext nicht.",
+      "advanced": "Die Auswahl bestimmt den zulässigen Grounding-Kontext der simulierten Antwort. Sie erweitert keine Berechtigungen und ersetzt weder Quellenprüfung noch menschliche Freigabe.",
+      "tutorIntent": "tool_question",
+      "uiTargets": ["m365.grounding"]
     },
     {
       "key": "ai.result",

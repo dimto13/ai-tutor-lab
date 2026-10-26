@@ -33,6 +33,7 @@
       "aliases": ["Quelle", "Beleg", "Quellenangabe"],
       "simple": "Eine Quelle oder ein Beleg zeigt, woher eine Aussage stammt. Sie muss aktuell sein und die konkrete Aussage tatsächlich stützen.",
       "advanced": "Eine Quellenangabe erhöht Nachvollziehbarkeit, beweist aber nicht automatisch Richtigkeit. Prüfe Autorität, Aktualität, Kontext und ob der zitierte Inhalt die abgeleitete Behauptung trägt.",
+      "tutorIntent": "tool_question",
       "uiTargets": []
     },
     {
@@ -41,6 +42,7 @@
       "aliases": ["RAG", "Retrieval Augmented Generation"],
       "simple": "RAG ergänzt die Anfrage an ein Sprachmodell um zuvor aus ausgewählten Quellen abgerufene Informationen.",
       "advanced": "Abruf und Generierung bleiben getrennte Schritte: Die gefundenen Passagen liefern zusätzlichen Kontext, garantieren aber weder Richtigkeit noch Aktualität. Nachvollziehbare Quellenbelege müssen im Ergebnis erhalten und fachlich geprüft werden.",
+      "tutorIntent": "general_question",
       "uiTargets": []
     },
     {
@@ -49,6 +51,7 @@
       "aliases": ["JSON-RPC", "JSON RPC"],
       "simple": "JSON-RPC ist ein transportunabhängiges Protokoll für Methodenaufrufe mit JSON-Nachrichten.",
       "advanced": "Eine JSON-RPC-2.0-Anfrage enthält jsonrpc: \"2.0\", method, optional params und eine id für die Zuordnung der Antwort. Eine Benachrichtigung lässt die id weg; Antworten enthalten entweder result oder error. HTTP ist ein möglicher, aber nicht vorgeschriebener Transport.",
+      "tutorIntent": "general_question",
       "uiTargets": []
     }
   ]

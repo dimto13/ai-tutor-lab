@@ -12,6 +12,8 @@ export interface GlossaryConcept {
   aliases: string[];
   simple: string;
   advanced: string;
+  /** Curated scope for a direct concept question; current-task and feedback intents still win. */
+  tutorIntent?: "tool_question" | "general_question";
   uiTargets: string[];
 }
 

@@ -115,6 +115,14 @@ test("accepts an action only when every referenced UI target exists in the curre
     provider.requests[0]?.messages[0]?.content ?? "",
     /learning_help=Frage zur Ausführung, Begründung, Kontrolle oder zum Ziel der aktuellen Aufgabe/,
   );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
+    /Fragt der Lernende konkret nach der nächsten Handlung.*authored Anweisung/,
+  );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
+    /Verlangt die Anweisung eine UI-Handlung, nutze kind=ui_action/,
+  );
   assert.deepEqual(
     provider.requests[0]?.structuredOutput,
     tutorModelOutputJsonSchema(context.allowedUiTargetRefs),
@@ -169,6 +177,7 @@ test("system prompt uses the scenario glossary as authoritative domain grounding
           term: "Model Context Protocol (MCP)",
           simple: "MCP ist ein offener Standard für Werkzeuge und Datenquellen.",
           advanced: "Ein MCP-Server stellt definierte Werkzeuge und Ressourcen bereit.",
+          tutorIntent: "tool_question",
         },
       ],
     },
@@ -179,9 +188,11 @@ test("system prompt uses the scenario glossary as authoritative domain grounding
   const systemMessage = provider.requests[0]?.messages[0]?.content ?? "";
   assert.match(
     systemMessage,
-    /Fachbegriffe dieses Szenarios \(serverseitig kuratierte Definitionen\)/,
+    /Fachbegriffe dieses Szenarios \(serverseitig kuratierte Definitionen;/,
   );
   assert.match(systemMessage, /Model Context Protocol \(MCP\).*offener Standard.*Werkzeuge/);
+  assert.match(systemMessage, /Model Context Protocol \(MCP\) \[intent=tool_question\]/);
+  assert.match(systemMessage, /intent-Hinweis gilt nur bei einer direkten Begriffs-/);
   assert.match(systemMessage, /MCP-Server stellt definierte Werkzeuge und Ressourcen bereit/);
   assert.ok(
     systemMessage.indexOf("Fachbegriffe dieses Szenarios") <

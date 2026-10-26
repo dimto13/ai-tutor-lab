@@ -55,6 +55,7 @@
       "research.source_evidence",
       "classification.ai_policy",
       "github.copilot",
+      "m365.grounding_modes",
       "ai.rag"
     ]
   }
