@@ -95,9 +95,9 @@ if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1
 
 const configuration = loadLlmProviderConfig();
 const reasoningEffort = values["reasoning-effort"] ?? null;
-if (reasoningEffort !== null && (reasoningEffort !== "none" || !values.screen))
+if (reasoningEffort !== null && (!["none", "low"].includes(reasoningEffort) || !values.screen))
   throw new Error(
-    "Only --reasoning-effort none is allowed, and only for a screen; no request made",
+    "Only --reasoning-effort none|low is allowed, and only for a screen; no request made",
   );
 const configuredLocalModel = localModelName(configuration.model);
 if (!APPROVED_LOCAL_MODELS.has(configuredLocalModel))
