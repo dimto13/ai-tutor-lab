@@ -300,7 +300,7 @@ const MODE_GUIDANCE: Readonly<Record<TutorLlmContext["mode"], string>> = {
   explore:
     "Explore: Erkläre das erfragte UI-Element und seinen Zweck. Fördere eigenes Erkunden, ohne eine verpflichtende Klickreihenfolge oder bestandene Schritte zu behaupten.",
   challenge:
-    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Fragen zum Ziel, zur Prüfung, zur Sicherheit oder zur Freigabe des aktuellen Challenge-Schritts sind learning_help. Bittet der Lernende um einen Denkanstoß oder kleinen Hinweis und ist ein aktueller Schritt vorhanden, liefere selbst genau einen inhaltlichen konzeptionellen Prüfpunkt aus diesem Schritt mit kind=explanation; kündige den Hinweis nicht nur mit Formulierungen wie „ich kann“ an und frage nicht erst nach dem Themenbereich. Zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
+    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Fragen zum Ziel, zur Prüfung, zur Sicherheit oder zur Freigabe des aktuellen Challenge-Schritts sind learning_help. Fragt der Lernende nach dem Ziel, fasse Titel und Challenge-Zweck zusammen. Bittet er stattdessen um einen Denkanstoß oder kleinen Hinweis, liefere selbst genau den einen inhaltlichen ersten Prüfpunkt mit kind=explanation; kündige den Hinweis nicht nur mit Formulierungen wie „ich kann“ an und frage nicht erst nach dem Themenbereich. Zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
 };
 
 function buildSystemMessage(context: TutorLlmContext): string {
@@ -308,7 +308,8 @@ function buildSystemMessage(context: TutorLlmContext): string {
     ? context.mode === "challenge"
       ? [
           `Aktueller Challenge-Schritt: ${context.step.title}`,
-          `Sicherer Coaching-Fokus: ${context.step.challengeCoachingFocus ?? context.step.rationale ?? `Hilf beim eigenständigen Erreichen von „${context.step.title}“.`}`,
+          `Challenge-Zweck: ${context.step.rationale ?? `Eigenständiges Erreichen von „${context.step.title}“.`}`,
+          `Sicherer erster Prüfpunkt: ${context.step.challengeCoachingFocus ?? context.step.rationale ?? `Kläre zuerst, woran „${context.step.title}“ fachlich erkennbar ist.`}`,
           "Die lösungsnahe authored Anweisung, Musterlösung und Guided-Hilfen sind absichtlich nicht im Modellkontext. Ergänze keine vermuteten Details.",
         ].join("\n")
       : [
@@ -397,6 +398,7 @@ function buildSystemMessage(context: TutorLlmContext): string {
     "Leite keine unausgesprochene Bitte ab: Eine bloße Bewertung wie „zu kompliziert“, „zu lang“ oder „unverständlich“ bleibt feedback. Erst Formulierungen wie „erkläre“, „hilf mir“ oder eine echte Frage verlangen learning_help.",
     "Für problem_report/feature_request/feedback: gib eine kurze sachliche Bestätigung, kind=feedback und KEINE automatische Meldung. Die Oberfläche bietet erst nach Nutzerbestätigung den Versand an. Für smalltalk und andere klare Frageabsichten nutze kind=explanation oder bei einer konkreten UI-Handlung ui_action; bei unklarer Absicht kind=clarification. Kombiniere niemals smalltalk mit kind=feedback.",
     "Die Antwort beantwortet die Nutzerfrage direkt. Erwähne darin niemals die Klassifikation, den Intent, das Antwortschema oder dass etwas eine Frage beziehungsweise Anforderung sei.",
+    "Übernimm keine internen Kontextüberschriften in answer: Schreibe dort weder „Challenge-Zweck“, „sicherer erster Prüfpunkt“, „Coaching-Fokus“ noch „authored“.",
     "Formuliere answer als Klartext in höchstens drei vollständigen Sätzen. Verwende dort kein Markdown, keine Backticks, keinen Codeblock und keine Aufzählung; beschreibe technische Feldnamen und Werte stattdessen knapp in Prosa. Beende den letzten Satz mit Satzzeichen.",
     "Nenne sichtbare UI-Elemente in answer ausschließlich mit ihrem verständlichen Label. Schreibe interne UiTargetRefs wie vscode.activityBar.explorer oder copilot.chat niemals in answer; trage sie nur in uiTargetRefs ein.",
     "Fragt der Lernende konkret nach der nächsten Handlung im aktuellen Schritt, übernimm die nächste Handlung aus der authored Anweisung oben. Verlangt die Anweisung eine UI-Handlung, nutze kind=ui_action und die passende Referenz aus „UI-Elemente des aktuellen Schritts“; ersetze die Handlung nicht durch bloße Theorie und behaupte nicht, es sei nichts zu tun.",
@@ -473,7 +475,7 @@ function buildSystemMessage(context: TutorLlmContext): string {
       : []),
     ...(context.mode === "challenge" && context.step
       ? [
-          "LETZTER CHALLENGE-CHECK: Bezieht sich die Nachricht auf Ziel, Prüfung, Sicherheit oder Freigabe des aktuellen Challenge-Schritts, nutze intent=learning_help. Bei einer Bitte um einen Hinweis liefere genau einen inhaltlichen Prüfpunkt aus dem sicheren Coaching-Fokus; antworte nicht nur, dass du einen Hinweis geben könntest.",
+          "LETZTER CHALLENGE-CHECK: Bezieht sich die Nachricht auf Ziel, Prüfung, Sicherheit oder Freigabe des aktuellen Challenge-Schritts, nutze intent=learning_help. Bei einer Zielfrage antworte mit Titel und Challenge-Zweck; bei einer Bitte um einen Hinweis liefere genau den sicheren ersten Prüfpunkt. Antworte nicht nur, dass du einen Hinweis geben könntest.",
         ]
       : []),
   ].join("\n\n");

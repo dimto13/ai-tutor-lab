@@ -279,7 +279,7 @@ test("explore and challenge use different teaching policies without a Guided hin
     assert.doesNotMatch(prompt, /Geheime Fehlerursache/);
     if (mode === "challenge") {
       assert.match(prompt, /verrate nicht ungefragt die komplette Lösung/);
-      assert.match(prompt, /genau einen inhaltlichen konzeptionellen Prüfpunkt/);
+      assert.match(prompt, /genau den einen inhaltlichen ersten Prüfpunkt/);
       assert.match(prompt, /weder mehrere Lösungsphasen noch Dateinamen/);
       assert.match(prompt, /keine Guided-Hilfestufen/);
     } else {
@@ -450,12 +450,15 @@ test("Challenge exposes only its safe coaching focus, never solution-bearing con
     includeUserCode: false,
   });
   const prompt = provider.requests[0]?.messages[0]?.content ?? "";
-  assert.match(prompt, /Sicherer Coaching-Fokus: Prüfe genau einen sicheren Ausgangspunkt/);
+  assert.match(prompt, /Challenge-Zweck: Eigenständige Prüfung statt Lösungsweg/);
+  assert.match(prompt, /Sicherer erster Prüfpunkt: Prüfe genau einen sicheren Ausgangspunkt/);
   assert.match(prompt, /lösungsnahe authored Anweisung.*absichtlich nicht im Modellkontext/);
   assert.match(prompt, /keine vollständige Lösungsreihenfolge/);
   assert.match(prompt, /LETZTER CHALLENGE-CHECK/);
   assert.match(prompt, /Ziel, Prüfung, Sicherheit oder Freigabe.*intent=learning_help/);
-  assert.match(prompt, /antworte nicht nur, dass du einen Hinweis geben könntest/);
+  assert.match(prompt, /Zielfrage.*Titel und Challenge-Zweck.*Bitte um einen Hinweis/);
+  assert.match(prompt, /[Aa]ntworte nicht nur, dass du einen Hinweis geben könntest/);
+  assert.match(prompt, /Übernimm keine internen Kontextüberschriften in answer/);
   assert.doesNotMatch(prompt, /VERBOTENE_/);
 });
 
