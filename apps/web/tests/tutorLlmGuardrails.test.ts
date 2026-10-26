@@ -99,6 +99,14 @@ test("accepts an action only when every referenced UI target exists in the curre
     provider.requests[0]?.messages[0]?.content ?? "",
     /UI-Elemente des aktuellen Schritts \(bevorzugt\):\n- vscode\.activityBar\.explorer/,
   );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
+    /feedback=Bewertung, Kritik oder Lob ohne konkreten Defekt/,
+  );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
+    /learning_help=Hilfe zur aktuellen Aufgabe, zum Lernablauf oder zum Verhalten des aktuell gewählten Trainingsmodus/,
+  );
   assert.deepEqual(
     provider.requests[0]?.structuredOutput,
     tutorModelOutputJsonSchema(context.allowedUiTargetRefs),
