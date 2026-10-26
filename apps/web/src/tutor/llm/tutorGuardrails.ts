@@ -217,7 +217,7 @@ export class InMemoryTutorSessionBudgetStore implements TutorSessionBudgetStore 
 }
 
 const ACTION_LANGUAGE =
-  /(?:^|[\s\p{P}])(?:klick(?:e|en|st)?|öffne|oeffne|wähle|waehle|drück(?:e|en)?|tippe|select|click|open|press|choose)(?=$|[\s\p{P}])/iu;
+  /(?:^|[\s\p{P}])(?:klick(?:e|en|st)?(?!-)|öffne|oeffne|wähle|waehle|drück(?:e|en)?|tippe|select|click|open|press|choose)(?=$|[\s\p{P}])/iu;
 
 const CLARIFICATION =
   "Ich kann diese Antwort nicht sicher zuordnen. Brauchst du Hilfe bei der Aufgabe, hast du eine Frage zur Plattform oder möchtest du ein Problem melden?";

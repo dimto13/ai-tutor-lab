@@ -566,6 +566,27 @@ test("fails closed when Unicode action language has no semantic UI reference", a
   assert.equal(result.status, "guardrail");
 });
 
+test("does not mistake a Klick compound noun for an ungrounded UI instruction", async () => {
+  const provider = new FakeProvider(
+    "provider-a",
+    response({
+      answer: "Das Ziel ist keine Reproduktion eines Klick- oder Promptpfads.",
+      kind: "explanation",
+      uiTargetRefs: [],
+    }),
+  );
+
+  const result = await service(provider).answer({
+    sessionKey: "session-click-compound",
+    context,
+    question: { question: "Was ist das Ziel?" },
+    includeUserCode: false,
+  });
+
+  assert.equal(result.status, "ok");
+  assert.equal(result.answer, "Das Ziel ist keine Reproduktion eines Klick- oder Promptpfads.");
+});
+
 test("earlier chat turns reach the provider before the current question, answers as JSON", async () => {
   const provider = new FakeProvider(
     "provider-a",
