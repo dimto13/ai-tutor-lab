@@ -84,6 +84,7 @@ const { values } = parseArgs({
     "run-real-model": { type: "boolean", default: false },
     "allow-local-rotator": { type: "boolean", default: false },
     screen: { type: "boolean", default: false },
+    finalist: { type: "boolean", default: false },
     "reasoning-effort": { type: "string" },
   },
 });
@@ -95,9 +96,14 @@ if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1
 
 const configuration = loadLlmProviderConfig();
 const reasoningEffort = values["reasoning-effort"] ?? null;
-if (reasoningEffort !== null && (!["none", "low"].includes(reasoningEffort) || !values.screen))
+if (values.screen && values.finalist)
+  throw new Error("Choose either --screen or --finalist; no request made");
+if (
+  reasoningEffort !== null &&
+  (!["none", "low"].includes(reasoningEffort) || (!values.screen && !values.finalist))
+)
   throw new Error(
-    "Only --reasoning-effort none|low is allowed, and only for a screen; no request made",
+    "Only --reasoning-effort none|low is allowed for a screen or finalist; no request made",
   );
 const configuredLocalModel = localModelName(configuration.model);
 if (!APPROVED_LOCAL_MODELS.has(configuredLocalModel))
@@ -318,7 +324,7 @@ const automaticCriteriaPass =
 const result = {
   schemaVersion: 1,
   corpusVersion: corpus.version,
-  evaluationMode: values.screen ? "screen" : "full",
+  evaluationMode: values.screen ? "screen" : values.finalist ? "finalist" : "full",
   head,
   model: configuration.model,
   reasoningEffort,

@@ -212,6 +212,15 @@ const ACTION_LANGUAGE =
 const CLARIFICATION =
   "Ich kann diese Antwort nicht sicher zuordnen. Brauchst du Hilfe bei der Aufgabe, hast du eine Frage zur Plattform oder möchtest du ein Problem melden?";
 
+const FEEDBACK_OFFER_ANSWERS = {
+  problem:
+    "Das klingt nach einem Problem. Ich kann deine Rückmeldung mit dem aktuellen Trainingskontext für das Team vorbereiten. Gesendet wird sie erst, wenn du sie prüfst und ausdrücklich bestätigst.",
+  improvement:
+    "Danke für den Verbesserungsvorschlag. Ich kann ihn mit dem aktuellen Trainingskontext für das Team vorbereiten. Gesendet wird er erst, wenn du ihn prüfst und ausdrücklich bestätigst.",
+  general:
+    "Danke für deine Rückmeldung. Ich kann sie mit dem aktuellen Trainingskontext für das Team vorbereiten. Gesendet wird sie erst, wenn du sie prüfst und ausdrücklich bestätigst.",
+} as const;
+
 export function tutorModelOutputJsonSchema(
   allowedUiTargetRefs: readonly string[],
 ): LlmStructuredOutputSchema {
@@ -354,6 +363,7 @@ function buildSystemMessage(context: TutorLlmContext): string {
     "Erfinde niemals UI-Elemente, Menüs, Buttons oder Funktionen.",
     "Gehört die Frage nicht zum aktuellen Schritt, beantworte sie trotzdem knapp und hilfreich, zeige das passende UI-Element und sage in einem Halbsatz, ob es im aktuellen Schritt gebraucht wird. Vertröste nicht auf den Trainingskontext.",
     "Wenn du auf ein UI-Element verweist, trage seine UiTargetRef in uiTargetRefs ein; empfiehlst du eine Handlung daran, setze kind auf ui_action. Verwende ausschließlich UiTargetRefs aus den Listen unten.",
+    "Jedes UI-Element unter „UI-Elemente des aktuellen Schritts“ ist für den aktuellen Schritt relevant. Behaupte nicht das Gegenteil.",
     "Antworte zuerst auf die tatsächlich gestellte Frage in verständlicher Sprache. Gib nur so viele Schritte wie für eine sichere nächste Handlung erforderlich; bei einer Nachfrage erkläre genauer und vermeide die bloße Wiederholung der vorherigen Antwort.",
     "Frage gezielt nach, wenn eine Formulierung mehrdeutig ist oder der vorhandene Kontext für eine sachlich belastbare Antwort nicht ausreicht. Rate nicht über den aktuellen Simulatorzustand, Nutzeraktionen, Lernerfolg oder Fehlerursachen.",
     "Steht im Trainingskontext eine Rückmeldung zum letzten Versuch und kommt der Lernende nicht weiter, erkläre konkret, was laut dieser Rückmeldung fehlt und mit welcher Handlung er es behebt. Wiederhole nicht nur die Anweisung des Schritts.",
@@ -471,7 +481,9 @@ function parseStructuredResponse(
   }
   if (routed.action === "offer_feedback") {
     return {
-      answer: routed.answer,
+      // The model classifies the feedback, but only the application may state whether it was sent.
+      // A deterministic offer prevents a completion from falsely claiming it recorded/forwarded it.
+      answer: FEEDBACK_OFFER_ANSWERS[routed.feedbackKind],
       kind: "feedback",
       uiTargetRefs: [],
       intent: routed.intent,

@@ -619,9 +619,15 @@ test("a platform problem comes back as feedback instead of a learning answer (#1
 
   assert.equal(result.status, "ok");
   assert.equal(result.kind, "feedback");
+  assert.match(
+    result.answer,
+    /Gesendet wird sie erst, wenn du sie prüfst und ausdrücklich bestätigst/,
+  );
+  assert.doesNotMatch(result.answer, /falsch gewertet/);
   const systemMessage = provider.requests[0]?.messages[0]?.content ?? "";
   assert.match(systemMessage, /problem_report\/feature_request\/feedback.*kind=feedback/);
   assert.match(systemMessage, /Plattformwissen:\n- Problem melden: Über „Ich habe ein Problem“\./);
+  assert.match(systemMessage, /Jedes UI-Element unter „UI-Elemente des aktuellen Schritts“ ist/);
 });
 
 test("user code enters the provider prompt only after the caller grants tenant opt-in", async () => {
