@@ -41,6 +41,7 @@ test("tutor context grounds scenario vocabulary in the curated glossary", async 
     context.glossary?.find(({ term }) => term.includes("MCP")),
     {
       term: "Model Context Protocol (MCP)",
+      aliases: ["MCP", "MCP Server", "MCP-Server"],
       simple:
         "MCP ist ein offener Standard, über den ein KI-Agent auf zusätzliche Werkzeuge und Datenquellen zugreifen kann.",
       advanced:
@@ -52,6 +53,7 @@ test("tutor context grounds scenario vocabulary in the curated glossary", async 
     context.glossary?.find(({ term }) => term === "JSON-RPC 2.0"),
     {
       term: "JSON-RPC 2.0",
+      aliases: ["JSON-RPC", "JSON RPC"],
       simple:
         "JSON-RPC ist ein transportunabhängiges Protokoll für Methodenaufrufe mit JSON-Nachrichten.",
       advanced:

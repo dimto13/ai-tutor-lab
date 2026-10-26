@@ -36,7 +36,7 @@
     {
       "key": "classification.ai_policy",
       "term": "KI-Nutzungsregel",
-      "aliases": ["KI-Policy", "KI-Nutzungsentscheidung"],
+      "aliases": ["KI-Policy", "KI-Nutzungsentscheidung", "Freigabematrix für KI-Tools"],
       "simple": "Die KI-Nutzungsregel legt fest, bis zu welcher Klassifizierungsstufe ein bestimmtes KI-Werkzeug verwendet werden darf.",
       "advanced": "Die KI-Policy ist Teil des mandantenkonfigurierbaren Klassifizierungsschemas. Sie ordnet jedem freigegebenen Werkzeug eine maximal zulässige Schutzstufe zu; die Nutzerentscheidung kann dagegen geprüft werden, ohne Dokumentinhalt in Events zu übertragen.",
       "tutorIntent": "tool_question",

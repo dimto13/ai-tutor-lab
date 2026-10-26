@@ -319,6 +319,7 @@
       "aliases": ["Chat", "GitHub Copilot Chat"],
       "simple": "Copilot Chat ist die dialogorientierte Arbeitsform: Du stellst Fragen oder Aufgaben und erhältst Antworten im Verlauf einer Unterhaltung.",
       "advanced": "Eine Chat-Anfrage wird mit dem jeweils verfügbaren Kontext verarbeitet. Chat ist von Inline-Vorschlägen im Editor getrennt und kann je nach Modus von reiner Erklärung bis zu agentischer Arbeit reichen.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["copilot.chat", "copilot.chat.toggle"]
     },
     {
@@ -348,9 +349,10 @@
     {
       "key": "copilot.inline_suggestion",
       "term": "Inline-Vorschlag",
-      "aliases": ["Inline Suggestion", "Code Completion", "Ghost Text"],
+      "aliases": ["Inline Suggestion", "Inline-Vervollständigung", "Code Completion", "Ghost Text"],
       "simple": "Ein Inline-Vorschlag erscheint direkt im Editor als vorgeschlagener Code, den du annehmen oder verwerfen kannst.",
       "advanced": "Inline-Vervollständigung ist eine andere Arbeitsform als Chat. Sie reagiert unmittelbar auf den Editor-Kontext; ein Chat-Modellwechsel muss deshalb nicht automatisch dieselbe Modellwahl für Inline-Vorschläge bedeuten.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["copilot.inline.suggestion", "copilot.inline.accept", "copilot.inline.reject"]
     },
     {

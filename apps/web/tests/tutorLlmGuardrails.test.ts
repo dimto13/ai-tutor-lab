@@ -175,6 +175,7 @@ test("system prompt uses the scenario glossary as authoritative domain grounding
       glossary: [
         {
           term: "Model Context Protocol (MCP)",
+          aliases: ["MCP", "MCP-Server"],
           simple: "MCP ist ein offener Standard für Werkzeuge und Datenquellen.",
           advanced: "Ein MCP-Server stellt definierte Werkzeuge und Ressourcen bereit.",
           tutorIntent: "tool_question",
@@ -188,11 +189,12 @@ test("system prompt uses the scenario glossary as authoritative domain grounding
   const systemMessage = provider.requests[0]?.messages[0]?.content ?? "";
   assert.match(
     systemMessage,
-    /Fachbegriffe dieses Szenarios \(serverseitig kuratierte Definitionen;/,
+    /Fachbegriffe dieses Szenarios \(serverseitig kuratierte Definitionen\)/,
   );
   assert.match(systemMessage, /Model Context Protocol \(MCP\).*offener Standard.*Werkzeuge/);
-  assert.match(systemMessage, /Model Context Protocol \(MCP\) \[intent=tool_question\]/);
-  assert.match(systemMessage, /intent-Hinweis gilt nur bei einer direkten Begriffs-/);
+  assert.match(systemMessage, /Kuratierte Intent-Zuordnung für direkte Begriffs-/);
+  assert.match(systemMessage, /MCP \/ MCP-Server => intent=tool_question/);
+  assert.match(systemMessage, /Zuordnung ist.*verbindlich/);
   assert.match(systemMessage, /MCP-Server stellt definierte Werkzeuge und Ressourcen bereit/);
   assert.ok(
     systemMessage.indexOf("Fachbegriffe dieses Szenarios") <

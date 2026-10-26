@@ -56,6 +56,7 @@ export interface TutorLlmContext {
   /** Curated definitions selected by the scenario; authoritative for its domain vocabulary. */
   glossary?: ReadonlyArray<{
     term: string;
+    aliases: readonly string[];
     simple: string;
     advanced: string;
     tutorIntent?: "tool_question" | "general_question";
@@ -297,7 +298,7 @@ const MODE_GUIDANCE: Readonly<Record<TutorLlmContext["mode"], string>> = {
   explore:
     "Explore: Erkläre das erfragte UI-Element und seinen Zweck. Fördere eigenes Erkunden, ohne eine verpflichtende Klickreihenfolge oder bestandene Schritte zu behaupten.",
   challenge:
-    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Bittet der Lernende nur um einen Denkanstoß oder kleinen Hinweis, nenne genau einen konzeptionellen Prüfpunkt oder stelle eine leitende Frage; zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
+    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Bittet der Lernende nur um einen Denkanstoß oder kleinen Hinweis und ist ein aktueller Schritt vorhanden, liefere selbst genau einen konzeptionellen Prüfpunkt aus diesem Schritt als learning_help mit kind=explanation; frage nicht erst nach dem Themenbereich. Zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
 };
 
 function buildSystemMessage(context: TutorLlmContext): string {
@@ -369,6 +370,7 @@ function buildSystemMessage(context: TutorLlmContext): string {
     "Intent-Priorität: problem_report, feature_request und feedback haben bei einem echten Meldeanliegen Vorrang. Danach zählt der Gegenstand der Frage, nicht bloß die Nähe des Begriffs zum Szenario: aktuelle Aufgabe oder Modus > TrainLabs-Plattform > konkretes simuliertes Werkzeug > allgemeiner Begriff.",
     "Intent-Entscheidung: problem_report=konkreter Plattformfehler oder falsch bewertete Aufgabe; feature_request=ausdrücklicher Wunsch nach einer neuen, fehlenden oder geänderten Funktion, auch wenn er ein simuliertes Werkzeug betrifft; feedback=Bewertung, Kritik oder Lob ohne konkreten Defekt oder Funktionswunsch. Eine wertende Aussage zur Verständlichkeit oder Qualität einer vorhandenen Erklärung ist feedback; erst eine ausdrückliche Bitte, den Inhalt einfacher oder anders zu erklären, ist learning_help.",
     "learning_help=Frage zur Ausführung, Begründung, Kontrolle oder zum Ziel der aktuellen Aufgabe sowie zum Verhalten des aktuell gewählten Trainingsmodus; platform_question=Bedienung der TrainLabs-Plattform außerhalb der aktuellen Lernaufgabe, etwa Navigation, Fortschritt oder Moduswechsel; tool_question=Funktion oder Bedienung eines konkreten simulierten Werkzeugs; general_question=allgemeiner Begriff oder Sachverhalt unabhängig von der aktuellen Ausführung; smalltalk=Gruß/Dank; unclear=nicht belastbar zuordenbar.",
+    "Die unten aufgeführte kuratierte Intent-Zuordnung ist für eine direkte Begriffs-, Vergleichs- oder Funktionsfrage einschließlich der genannten Aliase verbindlich: Übernimm dann exakt den zugeordneten Intent. Nur ein tatsächlicher Aufgabenbezug, ein Plattformanliegen oder ein vorrangiger Melde-/Feedback-Intent überschreibt sie; die bloße Nähe zum aktuellen Szenario tut das nicht.",
     "Intent-Grenzbeispiele: „Kann ich in diesem Modus ohne feste Reihenfolge üben?“ => intent=learning_help. „Wie prüfe ich bei dieser Aufgabe die verwendeten Eingaben?“ => intent=learning_help. „Wo finde ich das Terminal?“ => intent=tool_question. „Was bedeutet Verschlüsselung im Allgemeinen?“ => intent=general_question. „Ich wünsche mir zusätzlich eine Exportfunktion.“ => intent=feature_request, kind=feedback. „Diese Erklärung ist unverständlich.“ => intent=feedback, kind=feedback. „Bitte erkläre mir den Inhalt einfacher.“ => intent=learning_help.",
     "Eine vage Störungsmeldung ohne betroffenes Objekt, beobachtbares Verhalten oder andere prüfbare Einzelheit ist unclear und braucht eine Rückfrage. Setze confidence nur high, wenn du die Absicht wirklich begründen kannst, sonst low und frage nach.",
     "Leite keine unausgesprochene Bitte ab: Eine bloße Bewertung wie „zu kompliziert“, „zu lang“ oder „unverständlich“ bleibt feedback. Erst Formulierungen wie „erkläre“, „hilf mir“ oder eine echte Frage verlangen learning_help.",
@@ -421,12 +423,29 @@ function buildSystemMessage(context: TutorLlmContext): string {
       : []),
     ...(context.glossary?.length
       ? [
-          `Fachbegriffe dieses Szenarios (serverseitig kuratierte Definitionen; ein intent-Hinweis gilt nur bei einer direkten Begriffs- oder Funktionsfrage, nie statt eines Aufgaben-, Feedback- oder Plattform-Intents):\n${context.glossary
+          `Fachbegriffe dieses Szenarios (serverseitig kuratierte Definitionen):\n${context.glossary
             .map(
-              ({ term, simple, advanced, tutorIntent }) =>
-                `- ${term}${tutorIntent ? ` [intent=${tutorIntent}]` : ""}: ${simple} ${advanced}`,
+              ({ term, aliases, simple, advanced }) =>
+                `- ${term}${aliases.length > 0 ? ` (Aliase: ${aliases.join(", ")})` : ""}: ${simple} ${advanced}`,
             )
             .join("\n")}`,
+          ...(context.glossary.some(({ tutorIntent }) => tutorIntent)
+            ? [
+                `Kuratierte Intent-Zuordnung für direkte Begriffs-, Vergleichs- und Funktionsfragen (einschließlich Aliase):\n${context.glossary
+                  .filter(
+                    (
+                      entry,
+                    ): entry is typeof entry & {
+                      tutorIntent: NonNullable<typeof entry.tutorIntent>;
+                    } => Boolean(entry.tutorIntent),
+                  )
+                  .map(
+                    ({ term, aliases, tutorIntent }) =>
+                      `- ${term}${aliases.length > 0 ? ` / ${aliases.join(" / ")}` : ""} => intent=${tutorIntent}`,
+                  )
+                  .join("\n")}`,
+              ]
+            : []),
         ]
       : []),
     ...(context.platformKnowledge?.length

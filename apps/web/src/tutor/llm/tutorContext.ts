@@ -89,6 +89,7 @@ export function buildTutorContext(
       ? [
           {
             term: concept.term,
+            aliases: concept.aliases,
             simple: concept.simple,
             advanced: concept.advanced,
             ...(concept.tutorIntent ? { tutorIntent: concept.tutorIntent } : {}),
