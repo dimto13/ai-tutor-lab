@@ -237,7 +237,19 @@ Andere Tutor-, UI- oder Runtime-Dateien dürfen weder Ollama-Endpunkte noch `LLM
 
 ## Strukturierte Antworten
 
-Für `structuredOutput: true` sendet der Adapter `response_format: { "type": "json_object" }`. Der Contract-Test prüft eine JSON-Antwort mit `vscode.activityBar.explorer` gegen den realen VS-Code-Runtime-Katalog. Die fachlichen Guardrails für freie Tutorantworten folgen separat in AITP-52.
+Der providerneutrale Vertrag unterstützt weiterhin `structuredOutput: true` für allgemeinen
+JSON-Modus. Der Tutor verwendet darüber hinaus ein striktes `json_schema`: exakt die fünf Felder
+`intent`, `confidence`, `answer`, `kind` und `uiTargetRefs`, keine zusätzlichen Felder und nur die
+UI-Referenzen, die im aktuellen serverseitigen Szenariokontext tatsächlich erlaubt sind. Der
+Ollama-Adapter bildet diesen Vertrag auf `response_format.type=json_schema` ab; das Relay validiert
+und transportiert das Schema unverändert. Die nachgelagerten Zod- und Sicherheits-Guardrails bleiben
+verbindlich und verwerfen weiterhin widersprüchliche Intent-/Kind-Kombinationen oder unzulässige
+Aktionen.
+
+Eine HTTP-200-Antwort mit leerem beziehungsweise `null`-Inhalt gilt als fehlgeschlagene
+Modellantwort, aber nicht mehr als verschwundene Providerantwort: Modellkennung, Tokenzähler und
+`finish_reason` bleiben für die private #575-Diagnose erhalten. Der Tutor zeigt dabei ausschließlich
+die sichere Rückfrage. Diese Messbarkeit ändert weder das Output-Limit noch die Freigabeschwellen.
 
 ## Sicherheitsgrenze
 

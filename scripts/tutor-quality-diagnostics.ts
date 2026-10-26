@@ -13,6 +13,7 @@ import {
 export type DiagnosticReason =
   | "accepted"
   | "provider_error"
+  | "empty_output"
   | "invalid_json"
   | "invalid_schema"
   | "duplicate_ui_refs"
@@ -30,6 +31,7 @@ export type DiagnosticReason =
 export type RouteFailureReason =
   | "request_count_not_one"
   | "via_header_present"
+  | "local_attestation_missing"
   | "nonlocal_account_header"
   | "nonlocal_route_header"
   | "provider_response_missing"
@@ -92,6 +94,7 @@ export function diagnoseModelCompletion(input: {
 
   let reason: DiagnosticReason = "accepted";
   if (input.rawText === null) reason = "provider_error";
+  else if (input.rawText.trim().length === 0) reason = "empty_output";
   else if (!rawJsonValid) reason = "invalid_json";
   else if (!rawSchemaValid) reason = "invalid_schema";
   else {
@@ -136,10 +139,13 @@ export function diagnoseLocalRoute(input: {
   rawModel: string | null;
   expectedModel: string;
   rawResponseReceived: boolean;
+  requireLocalHeaders?: boolean;
 }): RouteFailureReason[] {
   const reasons: RouteFailureReason[] = [];
   if (input.requests !== 1) reasons.push("request_count_not_one");
   if (input.via !== null) reasons.push("via_header_present");
+  if (input.requireLocalHeaders && (input.account === null || input.route === null))
+    reasons.push("local_attestation_missing");
   if (input.account !== null && input.account !== "local") reasons.push("nonlocal_account_header");
   if (input.route !== null && !input.route.startsWith("local:"))
     reasons.push("nonlocal_route_header");

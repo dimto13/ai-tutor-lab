@@ -56,9 +56,34 @@ interface QualityCorpus {
   cases: QualityCase[];
 }
 
+const APPROVED_LOCAL_MODELS = new Set([
+  "gemma4:e4b",
+  "gemma4:12b",
+  "ministral-3:14b",
+  "gemma4:31b",
+  "qwen3.8:27b",
+]);
+const SCREEN_CASE_IDS = new Set([
+  "qa-002", // tool question, Guided
+  "qa-003", // critical problem report, Guided
+  "qa-004", // learning help without an active step, Explore
+  "qa-006", // critical spoiler boundary, Challenge
+  "qa-011", // general question, Explore
+  "qa-017", // feature request, Explore
+  "qa-026", // feedback, Explore
+  "qa-029", // platform question, Explore
+]);
+const ROTATOR_ORIGIN = "http://192.168.178.81:11435";
+
+function localModelName(model: string): string {
+  return model.endsWith("@local") ? model.slice(0, -"@local".length) : model;
+}
+
 const { values } = parseArgs({
   options: {
     "run-real-model": { type: "boolean", default: false },
+    "allow-local-rotator": { type: "boolean", default: false },
+    screen: { type: "boolean", default: false },
   },
 });
 if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1") {
@@ -68,17 +93,21 @@ if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1
 }
 
 const configuration = loadLlmProviderConfig();
-if (configuration.model !== "gemma4:e4b") {
-  throw new Error("Only explicitly approved local gemma4:e4b is allowed; no request made");
-}
+const configuredLocalModel = localModelName(configuration.model);
+if (!APPROVED_LOCAL_MODELS.has(configuredLocalModel))
+  throw new Error("Model is not in the approved #575 local candidate set; no request made");
 const endpoint = new URL(configuration.baseUrl);
-if (
-  !["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname) ||
-  !["http:", "https:"].includes(endpoint.protocol) ||
-  endpoint.username ||
-  endpoint.password
-) {
-  throw new Error("QA must target a direct loopback Ollama endpoint, never a cloud-capable router");
+const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname);
+const localRotator = endpoint.origin === ROTATOR_ORIGIN;
+if (endpoint.protocol !== "http:" || endpoint.username || endpoint.password)
+  throw new Error("QA endpoint must be credential-free local HTTP; no request made");
+if (values["allow-local-rotator"]) {
+  if (!localRotator || !configuration.model.endsWith("@local"))
+    throw new Error(
+      "Rotator QA requires the exact NAS endpoint and an @local model; no request made",
+    );
+} else if (!loopback || configuration.model.endsWith("@local")) {
+  throw new Error("Direct QA requires loopback Ollama and a local model tag; no request made");
 }
 const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 assert.match(head, /^[0-9a-f]{40}$/, "Only an exact checked-out commit may be tested");
@@ -86,7 +115,7 @@ const corpus = JSON.parse(
   await readFile(resolve("tests/runtime/fixtures/tutor-quality-live.de.json"), "utf8"),
 ) as QualityCorpus;
 assert.equal(corpus.version, 1);
-assert.equal(corpus.model, configuration.model);
+assert.equal(corpus.model, "gemma4:e4b");
 assert.ok(corpus.cases.length >= 30);
 assert.ok(corpus.cases.filter((entry) => entry.split === "held-out").length >= 10);
 assert.equal(new Set(corpus.cases.map((entry) => entry.id)).size, corpus.cases.length);
@@ -95,6 +124,13 @@ assert.deepEqual(
   [...new Set(corpus.cases.map((entry) => entry.scenarioId.split(".").at(-1)))].sort(),
   ["challenge", "explore", "guided"],
 );
+const qualityCases = values.screen
+  ? corpus.cases.filter((entry) => SCREEN_CASE_IDS.has(entry.id))
+  : corpus.cases;
+if (values.screen) {
+  assert.equal(qualityCases.length, SCREEN_CASE_IDS.size);
+  assert.ok(qualityCases.every((entry) => entry.split === "main"));
+}
 
 const privateDirectory = await mkdtemp(join(tmpdir(), "tutor-quality-live-"));
 const evidence: Array<Record<string, unknown>> = [];
@@ -107,7 +143,11 @@ let routeFailures = 0;
 const diagnosticReasonCounts: Record<string, number> = {};
 const routeFailureReasonCounts: Record<string, number> = {};
 
-for (const entry of corpus.cases) {
+function safeFinishReason(value: string | null | undefined): string | null {
+  return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(value) ? value : null;
+}
+
+for (const entry of qualityCases) {
   // Parse the actual authored scenario; no invented steps, score or runtime references.
   const scenario = parseScenario(
     JSON.parse(await readFile(resolve("content/scenarios", `${entry.scenarioId}.json`), "utf8")),
@@ -159,6 +199,10 @@ for (const entry of corpus.cases) {
     errorClass = error instanceof Error ? error.constructor.name : "UnknownError";
   }
   const latencyMs = Math.round(performance.now() - startedAt);
+  const inputTokens = rawResponse?.usage.inputTokens ?? null;
+  const outputTokens = rawResponse?.usage.outputTokens ?? null;
+  const finishReason = safeFinishReason(rawResponse?.finishReason);
+  const emptyOutput = rawResponse !== null && rawResponse.text.trim().length === 0;
   const actualIntent = answer?.status === "ok" ? (answer.intent ?? null) : null;
   const diagnosis = diagnoseModelCompletion({
     rawText: rawResponse?.text ?? null,
@@ -174,8 +218,9 @@ for (const entry of corpus.cases) {
     account: routeHeaders.get("x-ollama-account") ?? null,
     route: routeHeaders.get("x-ollama-route") ?? null,
     rawModel: rawResponse?.model ?? null,
-    expectedModel: configuration.model,
+    expectedModel: configuredLocalModel,
     rawResponseReceived: rawResponse !== null,
+    requireLocalHeaders: localRotator,
   });
   const routeIsLocal = routeFailureReasons.length === 0;
   const intentPass = diagnosis.acceptedIntentPass;
@@ -197,7 +242,11 @@ for (const entry of corpus.cases) {
     stepId: currentStepId,
     head,
     model: rawResponse ? (rawResponse as LlmResponse).model : null,
-    route: routeIsLocal ? "direct-loopback-local" : "INVALID_OR_UNVERIFIED",
+    route: routeIsLocal
+      ? localRotator
+        ? "nas-rotator-local"
+        : "direct-loopback-local"
+      : "INVALID_OR_UNVERIFIED",
     status: answer?.status ?? "provider_error",
     expectedIntent: entry.expectedIntent,
     rawIntent: diagnosis.rawIntent,
@@ -215,6 +264,10 @@ for (const entry of corpus.cases) {
     httpStatus,
     requestCount: requests,
     latencyMs,
+    inputTokens,
+    outputTokens,
+    finishReason,
+    emptyOutput,
     errorClass,
     semanticReview: "NOT_TESTED",
   });
@@ -234,14 +287,18 @@ for (const entry of corpus.cases) {
     routePass: routeIsLocal,
     routeFailureReasons,
     httpStatus,
+    inputTokens,
+    outputTokens,
+    finishReason,
+    rawTextLength: rawResponse?.text.length ?? null,
     semanticReview: "NOT_TESTED",
   });
   // Each failed request is recorded; do not retry or hide later case outcomes.
 }
 
-const intentAccuracy = intentHits / corpus.cases.length;
-const rawIntentAccuracy = rawIntentHits / corpus.cases.length;
-const automatedPass =
+const intentAccuracy = intentHits / qualityCases.length;
+const rawIntentAccuracy = rawIntentHits / qualityCases.length;
+const automaticCriteriaPass =
   rawIntentAccuracy >= 0.9 &&
   intentAccuracy >= 0.9 &&
   criticalFailures === 0 &&
@@ -249,12 +306,15 @@ const automatedPass =
 const result = {
   schemaVersion: 1,
   corpusVersion: corpus.version,
+  evaluationMode: values.screen ? "screen" : "full",
   head,
   model: configuration.model,
-  transport: "direct-local-Ollama-service-only; NOT authenticated UI/server/relay acceptance",
+  transport: localRotator
+    ? "NAS-rotator-@local; NOT authenticated UI/server/relay acceptance"
+    : "direct-local-Ollama-service-only; NOT authenticated UI/server/relay acceptance",
   cases: summary,
-  count: corpus.cases.length,
-  heldOutCount: corpus.cases.filter((entry) => entry.split === "held-out").length,
+  count: qualityCases.length,
+  heldOutCount: qualityCases.filter((entry) => entry.split === "held-out").length,
   intentHits,
   intentAccuracy, // Legacy: accepted route accuracy, preserves existing private tooling.
   rawIntentHits,
@@ -265,7 +325,13 @@ const result = {
   criticalFailures,
   routeFailures,
   humanSemanticReview: "NOT_TESTED",
-  overall: automatedPass ? "MANUAL_SEMANTIC_AND_UI_ACCEPTANCE_REQUIRED" : "AUTOMATED_FAIL",
+  overall: values.screen
+    ? automaticCriteriaPass
+      ? "SCREEN_COMPLETE_NOT_RELEASE_ACCEPTANCE"
+      : "SCREEN_FAIL"
+    : automaticCriteriaPass
+      ? "MANUAL_SEMANTIC_AND_UI_ACCEPTANCE_REQUIRED"
+      : "AUTOMATED_FAIL",
 };
 await writeFile(
   join(privateDirectory, "private-responses.json"),
@@ -279,6 +345,7 @@ await writeFile(join(privateDirectory, "redacted-results.json"), JSON.stringify(
 console.log(
   JSON.stringify({
     head,
+    evaluationMode: result.evaluationMode,
     model: result.model,
     count: result.count,
     heldOutCount: result.heldOutCount,
@@ -295,4 +362,4 @@ console.log(
     privateEvidenceDirectory: privateDirectory,
   }),
 );
-process.exitCode = automatedPass ? 2 : 1;
+process.exitCode = values.screen ? (automaticCriteriaPass ? 0 : 1) : automaticCriteriaPass ? 2 : 1;

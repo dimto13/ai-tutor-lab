@@ -1,6 +1,16 @@
-import type { LlmMessage, LlmProvider, LlmRequest, LlmResponse } from "./provider";
+import type {
+  LlmMessage,
+  LlmProvider,
+  LlmRequest,
+  LlmResponse,
+  LlmStructuredOutputSchema,
+} from "./provider";
 import type { TutorReportedLearnerState } from "./tutorLiveSnapshot";
-import { routeTutorModelOutput, type TutorModelIntent } from "./tutorModelIntent.ts";
+import {
+  TUTOR_MODEL_INTENTS,
+  routeTutorModelOutput,
+  type TutorModelIntent,
+} from "./tutorModelIntent.ts";
 
 /** "feedback" marks a platform problem or wish that is no learning question (#147, #548). */
 export type TutorLlmAnswerKind = "explanation" | "ui_action" | "clarification" | "feedback";
@@ -201,6 +211,53 @@ const ACTION_LANGUAGE =
 
 const CLARIFICATION =
   "Ich kann diese Antwort nicht sicher zuordnen. Brauchst du Hilfe bei der Aufgabe, hast du eine Frage zur Plattform oder möchtest du ein Problem melden?";
+
+export function tutorModelOutputJsonSchema(
+  allowedUiTargetRefs: readonly string[],
+): LlmStructuredOutputSchema {
+  const allowedRefs = [...new Set(allowedUiTargetRefs)];
+  return {
+    name: "tutor_response",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        intent: {
+          type: "string",
+          enum: [...TUTOR_MODEL_INTENTS],
+          description: "Absicht der aktuellen Nachricht des Lernenden.",
+        },
+        confidence: {
+          type: "string",
+          enum: ["high", "low"],
+          description: "Nur bei eindeutiger Absicht high; sonst low.",
+        },
+        answer: {
+          type: "string",
+          minLength: 1,
+          maxLength: 4_000,
+          description: "Hilfreiche, knappe Antwort auf Deutsch.",
+        },
+        kind: {
+          type: "string",
+          enum: ["explanation", "ui_action", "clarification", "feedback"],
+          description: "Art der Antwort; Feedback wird nur als bestätigbares Angebot vorbereitet.",
+        },
+        uiTargetRefs: {
+          type: "array",
+          items:
+            allowedRefs.length > 0
+              ? { type: "string", enum: allowedRefs }
+              : { type: "string", minLength: 1, maxLength: 200 },
+          maxItems: allowedRefs.length > 0 ? Math.min(8, allowedRefs.length) : 0,
+          description: "Nur tatsächlich sichtbare, erlaubte UI-Referenzen; sonst leeres Array.",
+        },
+      },
+      required: ["intent", "confidence", "answer", "kind", "uiTargetRefs"],
+      additionalProperties: false,
+    },
+  };
+}
 
 interface StructuredTutorResponse {
   answer: string;
@@ -469,7 +526,7 @@ export class TutorLlmService {
     const request: LlmRequest = {
       messages,
       temperature: 0,
-      structuredOutput: true,
+      structuredOutput: tutorModelOutputJsonSchema(input.context.allowedUiTargetRefs),
       maxOutputTokens: this.policy.maxOutputTokens,
       ...(input.correlation ? { correlation: input.correlation } : {}),
     };

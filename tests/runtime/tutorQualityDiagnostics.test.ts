@@ -85,6 +85,10 @@ test("#575 diagnostics: post-route guardrail remains visible", () => {
 });
 
 test("#575 diagnostics: invalid JSON and schema preserve a fail-closed denominator", () => {
+  const emptyOutput = record("", { status: "guardrail" });
+  assert.equal(emptyOutput.rawIntent, null);
+  assert.equal(emptyOutput.rawIntentPass, false);
+  assert.equal(emptyOutput.reason, "empty_output");
   const invalidJson = record("not a JSON object", { status: "guardrail" });
   assert.equal(invalidJson.rawIntent, null);
   assert.equal(invalidJson.rawIntentPass, false);
@@ -107,6 +111,10 @@ test("#575 diagnostics: local route evidence reports precise reasons without raw
     rawResponseReceived: true,
   };
   assert.deepEqual(diagnoseLocalRoute(base), []);
+  assert.deepEqual(
+    diagnoseLocalRoute({ ...base, account: null, route: null, requireLocalHeaders: true }),
+    ["local_attestation_missing"],
+  );
   assert.deepEqual(
     diagnoseLocalRoute({
       ...base,

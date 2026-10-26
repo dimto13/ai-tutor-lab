@@ -352,6 +352,49 @@ test("a configured reasoning effort reaches both attempts", async () => {
   );
 });
 
+test("the relay preserves a strict structured-output schema and rejects weaker envelopes", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      intent: { type: "string", enum: ["learning_help", "unclear"] },
+      answer: { type: "string" },
+    },
+    required: ["intent", "answer"],
+    additionalProperties: false,
+  };
+  const messages = [{ role: "user", content: "Hilf mir." }];
+  const responseFormat = {
+    type: "json_schema",
+    json_schema: { name: "tutor_response", strict: true, schema },
+  };
+
+  assert.deepEqual(upstreamBody({ messages, response_format: responseFormat }, "m", ""), {
+    model: "m",
+    messages,
+    stream: false,
+    response_format: responseFormat,
+  });
+  assert.equal(
+    upstreamBody(
+      {
+        messages,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "tutor_response",
+            strict: false,
+            schema: { ...schema, additionalProperties: true },
+          },
+        },
+      },
+      "m",
+      "",
+    ),
+    null,
+  );
+  assert.equal(upstreamBody({ messages, response_format: { type: "unsupported" } }, "m", ""), null);
+});
+
 test("an empty fallback model disables the second attempt", async () => {
   const node = fakeNode(() => ({ status: 200, attempt: 0, headers: {}, body: completion }));
   const relay = createTutorRelayHandler({

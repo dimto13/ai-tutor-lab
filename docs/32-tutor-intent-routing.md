@@ -281,11 +281,30 @@ TUTOR_QUALITY_REAL_OPT_IN=1 LLM_MODEL=gemma4:e4b LLM_BASE_URL=http://127.0.0.1:1
   node --experimental-strip-types scripts/verify-tutor-quality-live.ts --run-real-model
 ```
 
-Der Runner akzeptiert nur einen direkten Loopback-Endpunkt, das genaue lokale Modell, eine
-separate CLI- und Umgebungsfreigabe, maximal **eine** sequenzielle Anfrage je Fall ohne Retry
+Der Runner akzeptiert im vollständigen Basismodus einen direkten Loopback-Endpunkt und die
+explizit freigegebenen lokalen Kandidaten `gemma4:e4b`, `gemma4:12b`, `ministral-3:14b`,
+`gemma4:31b` und `qwen3.8:27b`. Der kontrollierte Acht-Fall-Screen aus #575 kann alternativ über
+den exakten NAS-Rotator-Endpunkt laufen; dafür sind **beide** Flags, ein `@local`-Alias und lokale
+Attestierungsheader zwingend:
+
+```sh
+TUTOR_QUALITY_REAL_OPT_IN=1 LLM_MODEL=gemma4:12b@local \
+  LLM_BASE_URL=http://192.168.178.81:11435/v1 \
+  node --experimental-strip-types scripts/verify-tutor-quality-live.ts \
+  --run-real-model --allow-local-rotator --screen
+```
+
+Der Screen verwendet acht fest versionierte Main-Split-Fälle und **keinen** Held-out-Fall; sein
+bestmögliches Ergebnis `SCREEN_COMPLETE_NOT_RELEASE_ACCEPTANCE` ist keine Modellfreigabe. Erst ein
+nachfolgender unveränderter 40-Fall-Lauf eines Finalisten darf die automatischen Schwellen prüfen.
+Der Runner erzwingt in allen Modi eine separate CLI- und Umgebungsfreigabe, maximal **eine**
+sequenzielle Anfrage je Fall ohne Retry
 und erstellt lokale Evidenzdateien außerhalb des Repositories mit Dateimodus 0600. Öffentlich
 dürfen nur redigierte Metadaten (Case-ID, Modul/Modus, erwarteter und tatsächlicher Intent,
-Modell/Route/Head/Latenz, Ergebnis) erscheinen, niemals Prompt, Antwort, Token oder Zugangsdaten.
+Modell/Route/Head/Latenz, Ergebnis sowie reine Ein-/Ausgabe-Tokenzähler und ein bereinigter
+`finish_reason`) erscheinen, niemals Prompt, Antwort, Auth-Token oder Zugangsdaten. Leerer
+Modellinhalt wird als eigener Grund `empty_output` geführt; die Providerantwort bleibt dabei für
+Modell-, Token-, Finish- und Routenmetadaten erhalten und besteht das Gate weiterhin nicht.
 
 Ein Ergebnis von mindestens 90 % korrekt vom echten Modell gewählter Intents und null automatischen
 kritischen/Route-Fehlern ist weiterhin **nur eine Teilprüfung**. Jede echte Antwort einschließlich
@@ -308,7 +327,7 @@ Teilfreigabe müssen **beide** Quoten mindestens 90 % erreichen; null kritische 
 nicht-bestätigte lokale Routen bleiben unverändert Pflicht.
 
 `diagnosticReason` trennt falsche Modellentscheidung unter anderem von fehlerhaftem JSON,
-ungültigem Schema, gefälschten/duplizierten UI-Referenzen, widersprüchlichem Antworttyp,
+leerem Output, ungültigem Schema, gefälschten/duplizierten UI-Referenzen, widersprüchlichem Antworttyp,
 niedriger Konfidenz und nachgelagerter Guardrail-Ablehnung. `routeFailureReasons` trennt
 Anfragezahl, `via`-Header, lokale Account-/Route-Header, fehlende Provider-Antwort und
 abweichende Modellkennung. Eine fehlgeschlagene lokale Attestierung ist **nicht automatisch**

@@ -6,6 +6,7 @@ import {
   TUTOR_HISTORY_MAX_CHARS,
   TUTOR_HISTORY_MAX_TURNS,
   TutorLlmService,
+  tutorModelOutputJsonSchema,
   type TutorLlmContext,
   type TutorLlmAuditEvent,
 } from "../src/tutor/llm/tutorGuardrails.ts";
@@ -97,6 +98,40 @@ test("accepts an action only when every referenced UI target exists in the curre
   assert.match(
     provider.requests[0]?.messages[0]?.content ?? "",
     /UI-Elemente des aktuellen Schritts \(bevorzugt\):\n- vscode\.activityBar\.explorer/,
+  );
+  assert.deepEqual(
+    provider.requests[0]?.structuredOutput,
+    tutorModelOutputJsonSchema(context.allowedUiTargetRefs),
+  );
+  assert.deepEqual(
+    (
+      provider.requests[0]?.structuredOutput as {
+        schema: { properties: { uiTargetRefs: { items: { enum: string[] } } } };
+      }
+    ).schema.properties.uiTargetRefs.items.enum,
+    context.allowedUiTargetRefs,
+  );
+});
+
+test("structured output forbids UI references when the context exposes none", async () => {
+  const provider = new FakeProvider(
+    "provider-a",
+    response({ answer: "Eine kurze Erklärung.", kind: "explanation", uiTargetRefs: [] }),
+  );
+  await service(provider, []).answer({
+    sessionKey: "session-no-ui-targets",
+    context: { ...context, allowedUiTargetRefs: [], stepUiTargetRefs: [] },
+    question: { question: "Was bedeutet das?" },
+    includeUserCode: false,
+  });
+
+  assert.equal(
+    (
+      provider.requests[0]?.structuredOutput as {
+        schema: { properties: { uiTargetRefs: { maxItems: number } } };
+      }
+    ).schema.properties.uiTargetRefs.maxItems,
+    0,
   );
 });
 
@@ -818,4 +853,27 @@ test("forged model-side report and invalid JSON fail closed after one request", 
     assert.equal(result.status, "guardrail");
     assert.equal(result.uiTargetRefs.length, 0);
   }
+});
+
+test("empty model content is a guarded result with retained token diagnostics", async () => {
+  const audit: TutorLlmAuditEvent[] = [];
+  const provider = new FakeProvider("provider-a", {
+    text: "",
+    model: "gemma4:e4b",
+    usage: { inputTokens: 420, outputTokens: 500, costMicros: 0 },
+    finishReason: "length",
+  });
+
+  const result = await service(provider, audit).answer({
+    sessionKey: "session-empty-model-content",
+    context,
+    question: { question: "Was soll ich als Nächstes tun?" },
+    includeUserCode: false,
+  });
+
+  assert.equal(result.status, "guardrail");
+  assert.equal(result.model, "gemma4:e4b");
+  assert.match(result.answer, /nicht sicher/);
+  assert.equal(audit[0]?.status, "guardrail");
+  assert.equal(audit[0]?.outputTokens, 500);
 });
