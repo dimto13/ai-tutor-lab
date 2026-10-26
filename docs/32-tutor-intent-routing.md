@@ -82,10 +82,11 @@ Die Antwortpolitik unterscheidet die Lernmodi:
 - **Explore:** Elemente, ihren Zweck und Zusammenhänge erklären, ohne eine starre Klickfolge
   oder einen bereits erzielten Fortschritt vorzugeben.
 - **Challenge:** Denkansätze und Begriffe auf Nachfrage erklären, ohne ungefragt die komplette
-  Lösung oder eine Klickfolge vorzugeben. Das Modell erhält nur Schritttitel und authored
-  Begründung als sicheren Coaching-Fokus. Szenariobeschreibung, rohe Schrittanweisung,
-  maschinennahe Lernziele, Guided-Hilfestufen, Musterlösung und Fehlervorlagen werden in diesem
-  Modus **nicht an das Modell übermittelt**.
+  Lösung oder eine Klickfolge vorzugeben. Das Modell erhält Schritttitel, authored Begründung und
+  exakt den ersten, am wenigsten konkreten Challenge-Hinweis als sicheren Coaching-Fokus.
+  Szenariobeschreibung, rohe Schrittanweisung, maschinennahe Lernziele, spätere konkrete
+  Hilfestufen, Musterlösung und Fehlervorlagen werden in diesem Modus **nicht an das Modell
+  übermittelt**.
 
 Bei unklarem Kontext wird eine gezielte Rückfrage erwartet, nicht die Behauptung, der Tutor habe
 aktuelle Simulatoraktionen beobachtet. Die Änderung ist eine Kontext-/Prompt-Verbesserung und
@@ -118,7 +119,9 @@ Szenario-Glossare dürfen für direkte Begriffs-, Vergleichs- und Funktionsfrage
 Glossar-Aliase in den Modellprompt übernommen; sie ersetzt keinen Modellaufruf und darf einen
 echten Aufgaben-, Plattform-, Feedback- oder Meldekontext nicht überschreiben. Antworten bleiben
 auf höchstens drei vollständige Klartextsätze ohne Markdown oder Codeblöcke begrenzt, damit das
-strukturierte JSON nicht durch Formatierungsfragmente beschädigt wird.
+strukturierte JSON nicht durch Formatierungsfragmente beschädigt wird. Sichtbarer Antworttext
+verwendet verständliche UI-Labels; interne `UiTargetRef`-Kennungen bleiben ausschließlich im
+validierten `uiTargetRefs`-Feld.
 
 `tutorModelIntent.ts` ist in PR #602 mit `TutorLlmService` und dem Chat-Aufruf verbunden.
 Der Server validiert **eine** gemeinsam vom Modell erzeugte Intent-/Antwortstruktur,
@@ -190,9 +193,10 @@ Diagnose ins Modell. Keine angezeigte Fehlermeldung = keine erfundene Ursache.
 
 **Didaktische Trennung:** Guided bekommt den Ablauf und abgestufte Hilfen,
 Explore bekommt Lernziele und die Orientierung ohne feste Klickpflicht.
-Challenge bekommt ausschließlich Schritttitel und authored Begründung als sicheren
-Coaching-Fokus: keine Szenariobeschreibung, maschinennahen Lernziele, rohe Anweisung,
-Aufgaben-/Lösungsfolge, Guided-Hilfen, Musterlösung oder Guided-Fehlerdetails.
+Challenge bekommt ausschließlich Schritttitel, authored Begründung und den ersten, am wenigsten
+konkreten Challenge-Hinweis als sicheren Coaching-Fokus: keine Szenariobeschreibung,
+maschinennahen Lernziele, rohe Anweisung, Aufgaben-/Lösungsfolge, späteren konkreten Hilfestufen,
+Musterlösung oder Guided-Fehlerdetails.
 Die aktuelle Position im Guided-Modus ist die angezeigte/replayte Position;
 sie ist nicht automatisch mit dem zuletzt erreichten oder bestandenen
 Schritt identisch.

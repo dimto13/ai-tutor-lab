@@ -130,10 +130,13 @@ test("guided context handles a legacy step without a helpLevels array", async ()
   assert.deepEqual(context.step?.helpLevels, []);
 });
 
-test("challenge and explore do not receive graded Guided hints", async () => {
+test("challenge receives only the first safe coaching hint while Explore receives no hint path", async () => {
   const scenario = await loadScenario("vscode-basics.guided");
   const challenge = buildTutorContext(scenario, "challenge", "create_file");
   const explore = buildTutorContext(scenario, "explore", "create_file");
+  const authoredStep = scenario.steps.find((step) => step.id === "create_file");
+  assert.equal(challenge.step?.challengeCoachingFocus, authoredStep?.helpLevels[0]);
+  assert.equal(explore.step?.challengeCoachingFocus, undefined);
   assert.equal(challenge.step?.helpLevels, undefined);
   assert.equal(explore.step?.helpLevels, undefined);
   assert.equal(challenge.step?.possibleFailure, undefined);
@@ -196,6 +199,7 @@ test("every authored module exposes its own workflow and current learner positio
     if (mode === "challenge") {
       assert.deepEqual(context.workflow?.steps, [], name);
       assert.equal(context.workflow?.currentStepNumber, null, name);
+      assert.equal(context.step?.challengeCoachingFocus, active.helpLevels[0], name);
       assert.equal(context.step?.helpLevels, undefined, name);
       assert.equal(context.step?.expectedOutcome, undefined, name);
     } else {
@@ -309,6 +313,7 @@ test("#591: the tutor context carries the help path and only a failure the step 
   );
   // Challenge judges the end state alone, so no solution path leaks into it.
   const challenge = buildTutorContext(scenario, "challenge", step.id, authored);
+  assert.equal(challenge.step?.challengeCoachingFocus, step.helpLevels[0]);
   assert.equal(challenge.step?.helpLevels, undefined);
   assert.equal(challenge.step?.lastFailure, undefined);
 });

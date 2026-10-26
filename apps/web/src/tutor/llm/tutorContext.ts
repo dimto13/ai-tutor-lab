@@ -97,6 +97,12 @@ export function buildTutorContext(
         ]
       : [];
   });
+  const challengeCoachingFocus =
+    mode === "challenge"
+      ? (step?.helpLevels ?? [])
+          .map((hint) => hint.trim())
+          .find((hint) => hint.length > 0 && hint !== "__highlight__")
+      : undefined;
   return {
     scenarioTitle: scenario.title,
     ...(scenarioDescription ? { scenarioDescription } : {}),
@@ -109,13 +115,15 @@ export function buildTutorContext(
           title: step.title,
           instruction: step.instruction,
           rationale: step.rationale ?? step.why ?? null,
+          ...(challengeCoachingFocus ? { challengeCoachingFocus } : {}),
           ...(mode === "guided"
             ? {
                 description: step.description?.trim().slice(0, 800) || null,
                 expectedOutcome: step.successMessage?.trim().slice(0, 320) || null,
               }
             : {}),
-          // Only Guided receives pre-authored help levels. Challenge must not leak solutions.
+          // Only Guided receives the complete graded path. Challenge gets exactly the first,
+          // least revealing hint above; later solution-bearing levels stay excluded.
           ...(mode === "guided"
             ? {
                 helpLevels: (step.helpLevels ?? [])

@@ -123,7 +123,7 @@
       "instruction": "Erstelle den Branch „feature/readme-guide“, öffne daraus einen Pull Request mit einer eigenen nachvollziehbaren Beschreibung, sieh den Diff an, beantworte das Review-Feedback und bringe die Checks auf erfolgreich.",
       "why": "Die Challenge prüft, ob du Branch, Pull Request, Diff, Review und Status Checks als zusammenhängenden Kollaborationsablauf selbstständig einsetzen kannst.",
       "helpLevels": [
-        "Bewertet wird nur der fachliche Endzustand, nicht die Reihenfolge deiner Klicks oder ein bestimmtes Schlüsselwort.",
+        "Prüfe, ob Branch, Diff, Review-Rückmeldung und Status Checks gemeinsam einen nachvollziehbaren, reviewbaren Endzustand belegen.",
         "Der Pull Request muss vom Branch feature/readme-guide nach main zeigen und eine eigene Beschreibung besitzen.",
         "Erstelle feature/readme-guide, öffne daraus den Pull Request nach main, beschreibe Zweck und Prüfung in eigenen Worten, öffne den Diff, beantworte das Review und führe den Status Check aus, bis er erfolgreich und der Pull Request merge-bereit ist."
       ],

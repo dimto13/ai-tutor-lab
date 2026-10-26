@@ -127,6 +127,10 @@ test("accepts an action only when every referenced UI target exists in the curre
     provider.requests[0]?.messages[0]?.content ?? "",
     /Klartext in höchstens drei vollständigen Sätzen.*kein Markdown.*keine Backticks/,
   );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
+    /interne UiTargetRefs.*niemals in answer.*nur in uiTargetRefs/,
+  );
   assert.deepEqual(
     provider.requests[0]?.structuredOutput,
     tutorModelOutputJsonSchema(context.allowedUiTargetRefs),
@@ -425,6 +429,7 @@ test("Challenge exposes only its safe coaching focus, never solution-bearing con
         ...context.step!,
         instruction: "VERBOTENE_ROHANWEISUNG",
         rationale: "Eigenständige Prüfung statt Lösungsweg.",
+        challengeCoachingFocus: "Prüfe genau einen sicheren Ausgangspunkt.",
         helpLevels: ["VERBOTENER_KOMPLETTER_LOESUNGSWEG"],
         possibleFailure: "VERBOTENE_DIAGNOSE",
         description: "VERBOTENE_DETAILANLEITUNG",
@@ -445,7 +450,7 @@ test("Challenge exposes only its safe coaching focus, never solution-bearing con
     includeUserCode: false,
   });
   const prompt = provider.requests[0]?.messages[0]?.content ?? "";
-  assert.match(prompt, /Sicherer Coaching-Fokus: Eigenständige Prüfung statt Lösungsweg/);
+  assert.match(prompt, /Sicherer Coaching-Fokus: Prüfe genau einen sicheren Ausgangspunkt/);
   assert.match(prompt, /lösungsnahe authored Anweisung.*absichtlich nicht im Modellkontext/);
   assert.match(prompt, /keine vollständige Lösungsreihenfolge/);
   assert.match(prompt, /LETZTER CHALLENGE-CHECK/);

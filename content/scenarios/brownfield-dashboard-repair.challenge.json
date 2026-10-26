@@ -133,7 +133,7 @@
       "instruction": "Analysiere zuerst den vorhandenen Code und anlagen.json. Repariere die unabhängigen Defekte gezielt und prüfe Änderungen in der Vorschau. Ergänze danach die vorbereitete 30-Tage-Wartungsansicht, erkenne die dabei entstehende Regression und stelle einen vollständig geprüften Endzustand her. Nutze zum Abschluss die Projekt- und Gestaltungsregeln als übertragbare Leitplanken.",
       "why": "Bewertet wird ein fachlich korrekter, verifizierter Endzustand bei erhaltener Brownfield-Struktur – nicht das blinde Nachspielen einer Klickfolge.",
       "helpLevels": [
-        "Vergleiche vor Änderungen dashboard.html mit anlagen.json und prüfe nach jeder fachlichen Änderung die Vorschau.",
+        "Vergleiche vor Änderungen den bestehenden Code mit den strukturierten Ausgangsdaten und prüfe nach jeder fachlichen Änderung die Vorschau.",
         "Die Wartungserweiterung erzeugt absichtlich eine Regression in der bestehenden Statusliste. Vergleiche den Zustand mit dem Ausgangsbestand.",
         "Wende zuerst die Revisionen für Verfügbarkeit und offene Störungen getrennt an, füge danach die 30-Tage-Wartungsansicht hinzu, wende anschließend die gezielte Regression-Reparatur für A-305 an und prüfe den Endzustand über die Verifikation."
       ],
