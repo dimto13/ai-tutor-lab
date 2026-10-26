@@ -105,6 +105,10 @@ test("accepts an action only when every referenced UI target exists in the curre
   );
   assert.match(
     provider.requests[0]?.messages[0]?.content ?? "",
+    /wertende Aussage zur Verständlichkeit oder Qualität einer vorhandenen Erklärung ist feedback/,
+  );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
     /learning_help=Hilfe zur aktuellen Aufgabe, zum Lernablauf oder zum Verhalten des aktuell gewählten Trainingsmodus/,
   );
   assert.deepEqual(
