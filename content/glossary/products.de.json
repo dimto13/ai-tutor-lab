@@ -50,7 +50,7 @@
       "term": "JSON-RPC 2.0",
       "aliases": ["JSON-RPC", "JSON RPC"],
       "simple": "JSON-RPC ist ein transportunabhängiges Protokoll für Methodenaufrufe mit JSON-Nachrichten.",
-      "advanced": "Eine JSON-RPC-2.0-Anfrage enthält jsonrpc: \"2.0\", method, optional params und eine id für die Zuordnung der Antwort. Eine Benachrichtigung lässt die id weg; Antworten enthalten entweder result oder error. HTTP ist ein möglicher, aber nicht vorgeschriebener Transport.",
+      "advanced": "Eine JSON-RPC-2.0-Anfrage enthält das Feld jsonrpc mit dem Wert 2.0, das Feld method, optional params und eine id für die Zuordnung der Antwort. Eine Benachrichtigung lässt die id weg; Antworten enthalten entweder result oder error. HTTP ist ein möglicher, aber nicht vorgeschriebener Transport.",
       "tutorIntent": "general_question",
       "uiTargets": []
     }

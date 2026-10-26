@@ -40,12 +40,12 @@ test("tutor context grounds scenario vocabulary in the curated glossary", async 
   assert.deepEqual(
     context.glossary?.find(({ term }) => term.includes("MCP")),
     {
-      term: "Model Context Protocol (MCP)",
+      term: "Model Context Protocol (MCP) und MCP-Server",
       aliases: ["MCP", "MCP Server", "MCP-Server"],
       simple:
-        "MCP ist ein offener Standard, über den ein KI-Agent auf zusätzliche Werkzeuge und Datenquellen zugreifen kann.",
+        "MCP ist ein offener Standard; ein MCP-Server implementiert diesen Standard und stellt einem KI-Agenten definierte Werkzeuge oder Datenquellen bereit.",
       advanced:
-        "Ein MCP-Server stellt definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste. MCP erweitert damit die Reichweite des Agenten; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
+        "Ein MCP-Server ist weder der Standard selbst noch das KI-Modell. Er stellt über MCP definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
       tutorIntent: "tool_question",
     },
   );
@@ -57,7 +57,7 @@ test("tutor context grounds scenario vocabulary in the curated glossary", async 
       simple:
         "JSON-RPC ist ein transportunabhängiges Protokoll für Methodenaufrufe mit JSON-Nachrichten.",
       advanced:
-        'Eine JSON-RPC-2.0-Anfrage enthält jsonrpc: "2.0", method, optional params und eine id für die Zuordnung der Antwort. Eine Benachrichtigung lässt die id weg; Antworten enthalten entweder result oder error. HTTP ist ein möglicher, aber nicht vorgeschriebener Transport.',
+        "Eine JSON-RPC-2.0-Anfrage enthält das Feld jsonrpc mit dem Wert 2.0, das Feld method, optional params und eine id für die Zuordnung der Antwort. Eine Benachrichtigung lässt die id weg; Antworten enthalten entweder result oder error. HTTP ist ein möglicher, aber nicht vorgeschriebener Transport.",
       tutorIntent: "general_question",
     },
   );

@@ -357,10 +357,10 @@
     },
     {
       "key": "copilot.mcp",
-      "term": "Model Context Protocol (MCP)",
+      "term": "Model Context Protocol (MCP) und MCP-Server",
       "aliases": ["MCP", "MCP Server", "MCP-Server"],
-      "simple": "MCP ist ein offener Standard, über den ein KI-Agent auf zusätzliche Werkzeuge und Datenquellen zugreifen kann.",
-      "advanced": "Ein MCP-Server stellt definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste. MCP erweitert damit die Reichweite des Agenten; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
+      "simple": "MCP ist ein offener Standard; ein MCP-Server implementiert diesen Standard und stellt einem KI-Agenten definierte Werkzeuge oder Datenquellen bereit.",
+      "advanced": "Ein MCP-Server ist weder der Standard selbst noch das KI-Modell. Er stellt über MCP definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
       "tutorIntent": "tool_question",
       "uiTargets": []
     },

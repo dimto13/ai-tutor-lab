@@ -123,6 +123,10 @@ test("accepts an action only when every referenced UI target exists in the curre
     provider.requests[0]?.messages[0]?.content ?? "",
     /Verlangt die Anweisung eine UI-Handlung, nutze kind=ui_action/,
   );
+  assert.match(
+    provider.requests[0]?.messages[0]?.content ?? "",
+    /Klartext in höchstens drei vollständigen Sätzen.*kein Markdown.*keine Backticks/,
+  );
   assert.deepEqual(
     provider.requests[0]?.structuredOutput,
     tutorModelOutputJsonSchema(context.allowedUiTargetRefs),
@@ -134,6 +138,14 @@ test("accepts an action only when every referenced UI target exists in the curre
       }
     ).schema.properties.uiTargetRefs.items.enum,
     context.allowedUiTargetRefs,
+  );
+  assert.equal(
+    (
+      provider.requests[0]?.structuredOutput as {
+        schema: { properties: { answer: { maxLength: number } } };
+      }
+    ).schema.properties.answer.maxLength,
+    1_200,
   );
 });
 
@@ -387,7 +399,7 @@ test("Guided prompt sees its module sequence, position and exact authored diagno
   assert.doesNotMatch(prompt, /Die Aufgabe ist bereits erfolgreich abgeschlossen/);
 });
 
-test("Challenge keeps objectives but never discloses a solution sequence or latest Guided failure", async () => {
+test("Challenge exposes only its safe coaching focus, never solution-bearing context", async () => {
   const provider = new FakeProvider(
     "provider-a",
     response({
@@ -401,14 +413,17 @@ test("Challenge keeps objectives but never discloses a solution sequence or late
     context: {
       ...context,
       mode: "challenge",
+      scenarioDescription: "VERBOTENE_SZENARIOLOESUNG",
       workflow: {
-        learningObjectives: ["Ein Repository korrekt übergeben"],
+        learningObjectives: ["VERBOTENES_DETAILLERNZIEL"],
         totalSteps: 3,
         currentStepNumber: null,
         steps: [],
       },
       step: {
         ...context.step!,
+        instruction: "VERBOTENE_ROHANWEISUNG",
+        rationale: "Eigenständige Prüfung statt Lösungsweg.",
         helpLevels: ["VERBOTENER_KOMPLETTER_LOESUNGSWEG"],
         possibleFailure: "VERBOTENE_DIAGNOSE",
         description: "VERBOTENE_DETAILANLEITUNG",
@@ -429,7 +444,8 @@ test("Challenge keeps objectives but never discloses a solution sequence or late
     includeUserCode: false,
   });
   const prompt = provider.requests[0]?.messages[0]?.content ?? "";
-  assert.match(prompt, /Ein Repository korrekt übergeben/);
+  assert.match(prompt, /Sicherer Coaching-Fokus: Eigenständige Prüfung statt Lösungsweg/);
+  assert.match(prompt, /lösungsnahe authored Anweisung.*absichtlich nicht im Modellkontext/);
   assert.match(prompt, /keine vollständige Lösungsreihenfolge/);
   assert.doesNotMatch(prompt, /VERBOTENE_/);
 });

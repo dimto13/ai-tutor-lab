@@ -68,8 +68,9 @@ Gegenproben.
 ## Modusgerechtes Grounding und Coaching (Paket 1)
 
 Der Server erstellt den LLM-Kontext aus dem **kanonisch geladenen Szenario** und nicht aus frei
-vom Browser behaupteten Trainingsdaten. Neben Titel, Schrittanweisung, Begründung und erlaubten
-UI-Referenzen enthält er die bereinigte, auf 1.200 Zeichen begrenzte Szenariobeschreibung. Im Guided-Modus erhält das Modell zusätzlich
+vom Browser behaupteten Trainingsdaten. Guided und Explore erhalten neben Titel,
+Schrittanweisung, Begründung und erlaubten UI-Referenzen die bereinigte, auf 1.200 Zeichen
+begrenzte Szenariobeschreibung. Im Guided-Modus erhält das Modell zusätzlich
 die aktuell authored gestuften Hilfen und einen möglichen `onFailure.message`-Hinweis. Ein solcher
 Hinweis ist **kein Beleg**, dass der konkrete Nutzer diesen Fehler gemacht hat; ohne bestätigte
 Runtime-Evidence darf der Tutor keinen Fehlversuch oder Abschluss behaupten.
@@ -81,7 +82,9 @@ Die Antwortpolitik unterscheidet die Lernmodi:
 - **Explore:** Elemente, ihren Zweck und Zusammenhänge erklären, ohne eine starre Klickfolge
   oder einen bereits erzielten Fortschritt vorzugeben.
 - **Challenge:** Denkansätze und Begriffe auf Nachfrage erklären, ohne ungefragt die komplette
-  Lösung oder eine Klickfolge vorzugeben. Guided-Hilfestufen und Fehlervorlagen werden in diesem
+  Lösung oder eine Klickfolge vorzugeben. Das Modell erhält nur Schritttitel und authored
+  Begründung als sicheren Coaching-Fokus. Szenariobeschreibung, rohe Schrittanweisung,
+  maschinennahe Lernziele, Guided-Hilfestufen, Musterlösung und Fehlervorlagen werden in diesem
   Modus **nicht an das Modell übermittelt**.
 
 Bei unklarem Kontext wird eine gezielte Rückfrage erwartet, nicht die Behauptung, der Tutor habe
@@ -109,6 +112,13 @@ Antwort und die UI-Referenzen. Bei geringer Sicherheit oder unbrauchbarem
 Resultat wird nachgefragt; eine Klassifikation verursacht nie von selbst einen
 Meldungsversand. Nach erfolgreicher Klassifikation eines Problems zeigt die UI
 einen korrigierbaren Vorschlag mit **expliziter Nutzerbestätigung**.
+
+Szenario-Glossare dürfen für direkte Begriffs-, Vergleichs- und Funktionsfragen eine
+`tutorIntent`-Zuordnung tragen. Diese versionierte Inhaltsangabe wird einschließlich der
+Glossar-Aliase in den Modellprompt übernommen; sie ersetzt keinen Modellaufruf und darf einen
+echten Aufgaben-, Plattform-, Feedback- oder Meldekontext nicht überschreiben. Antworten bleiben
+auf höchstens drei vollständige Klartextsätze ohne Markdown oder Codeblöcke begrenzt, damit das
+strukturierte JSON nicht durch Formatierungsfragmente beschädigt wird.
 
 `tutorModelIntent.ts` ist in PR #602 mit `TutorLlmService` und dem Chat-Aufruf verbunden.
 Der Server validiert **eine** gemeinsam vom Modell erzeugte Intent-/Antwortstruktur,
@@ -180,8 +190,9 @@ Diagnose ins Modell. Keine angezeigte Fehlermeldung = keine erfundene Ursache.
 
 **Didaktische Trennung:** Guided bekommt den Ablauf und abgestufte Hilfen,
 Explore bekommt Lernziele und die Orientierung ohne feste Klickpflicht.
-Challenge bekommt die Lernziele, aber keine komplette Aufgaben-/Lösungsfolge,
-keine Guided-Hilfen, keine Musterlösung oder Guided-Fehlerdetails.
+Challenge bekommt ausschließlich Schritttitel und authored Begründung als sicheren
+Coaching-Fokus: keine Szenariobeschreibung, maschinennahen Lernziele, rohe Anweisung,
+Aufgaben-/Lösungsfolge, Guided-Hilfen, Musterlösung oder Guided-Fehlerdetails.
 Die aktuelle Position im Guided-Modus ist die angezeigte/replayte Position;
 sie ist nicht automatisch mit dem zuletzt erreichten oder bestandenen
 Schritt identisch.
