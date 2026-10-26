@@ -1,5 +1,6 @@
 import { isAuthoredStepFailure, type TrainingMode } from "@ai-train-lab/training-engine";
 import type { Scenario } from "@/types/training";
+import { getGlossaryConceptByKey } from "../../lib/glossary.ts";
 import { getRuntimeReferenceDefinition } from "../../runtime/referenceCatalog.ts";
 import { getPlatformTopics } from "../platformKnowledge.ts";
 import type { TutorLlmContext } from "./tutorGuardrails";
@@ -82,6 +83,12 @@ export function buildTutorContext(
                   : ("not_reported" as const),
             })),
   };
+  const glossary = (scenario.audience?.glossaryConcepts ?? []).flatMap((key) => {
+    const concept = getGlossaryConceptByKey(key);
+    return concept
+      ? [{ term: concept.term, simple: concept.simple, advanced: concept.advanced }]
+      : [];
+  });
   return {
     scenarioTitle: scenario.title,
     ...(scenarioDescription ? { scenarioDescription } : {}),
@@ -117,6 +124,7 @@ export function buildTutorContext(
     stepUiTargetRefs: [...stepUiTargetRefs],
     allowedUiTargetRefs: [...new Set([...stepUiTargetRefs, ...Object.keys(uiTargetLabels)])],
     uiTargetLabels,
+    glossary,
     platformKnowledge: getPlatformTopics().map(({ title, answer }) => ({ title, answer })),
   };
 }

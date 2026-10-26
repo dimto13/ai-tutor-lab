@@ -151,6 +151,40 @@ test("structured output forbids UI references when the context exposes none", as
   );
 });
 
+test("system prompt uses the scenario glossary as authoritative domain grounding", async () => {
+  const provider = new FakeProvider(
+    "provider-a",
+    response({
+      answer: "MCP verbindet Agenten mit Werkzeugen.",
+      kind: "explanation",
+      uiTargetRefs: [],
+    }),
+  );
+  await service(provider).answer({
+    sessionKey: "session-glossary-grounding",
+    context: {
+      ...context,
+      glossary: [
+        {
+          term: "Model Context Protocol (MCP)",
+          simple: "MCP ist ein offener Standard für Werkzeuge und Datenquellen.",
+          advanced: "Ein MCP-Server stellt definierte Werkzeuge und Ressourcen bereit.",
+        },
+      ],
+    },
+    question: { question: "Was ist ein MCP-Server?" },
+    includeUserCode: false,
+  });
+
+  const systemMessage = provider.requests[0]?.messages[0]?.content ?? "";
+  assert.match(
+    systemMessage,
+    /Fachbegriffe dieses Szenarios \(serverseitig kuratierte Definitionen\)/,
+  );
+  assert.match(systemMessage, /Model Context Protocol \(MCP\).*offener Standard.*Werkzeuge/);
+  assert.match(systemMessage, /MCP-Server stellt definierte Werkzeuge und Ressourcen bereit/);
+});
+
 test("guided prompt uses authored explanation, graded hints and explicitly uncertain diagnostics", async () => {
   const provider = new FakeProvider(
     "provider-a",

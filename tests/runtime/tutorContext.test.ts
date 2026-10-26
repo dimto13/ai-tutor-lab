@@ -32,6 +32,23 @@ test("guided tutor context prefers the step targets and knows the runtime catalo
   assert.equal(context.uiTargetLabels?.["vscode.panel.terminal"], "Terminal");
 });
 
+test("tutor context grounds scenario vocabulary in the curated glossary", async () => {
+  const scenario = await loadScenario("mcp-server-workflow.guided");
+  const context = buildTutorContext(scenario, "guided", scenario.steps[0]?.id ?? null);
+
+  assert.equal(context.glossary?.length, scenario.audience.glossaryConcepts.length);
+  assert.deepEqual(
+    context.glossary?.find(({ term }) => term.includes("MCP")),
+    {
+      term: "Model Context Protocol (MCP)",
+      simple:
+        "MCP ist ein offener Standard, über den ein KI-Agent auf zusätzliche Werkzeuge und Datenquellen zugreifen kann.",
+      advanced:
+        "Ein MCP-Server stellt definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste. MCP erweitert damit die Reichweite des Agenten; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
+    },
+  );
+});
+
 test("explore tutor context adds the explore targets and falls back to the step's why", async () => {
   const scenario = await loadScenario("browser-automation-workflow.explore");
   const step = scenario.steps.find((candidate) => candidate.id === "explore-browser-agent");
