@@ -298,7 +298,7 @@ const MODE_GUIDANCE: Readonly<Record<TutorLlmContext["mode"], string>> = {
   explore:
     "Explore: Erkläre das erfragte UI-Element und seinen Zweck. Fördere eigenes Erkunden, ohne eine verpflichtende Klickreihenfolge oder bestandene Schritte zu behaupten.",
   challenge:
-    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Bittet der Lernende nur um einen Denkanstoß oder kleinen Hinweis und ist ein aktueller Schritt vorhanden, liefere selbst genau einen konzeptionellen Prüfpunkt aus diesem Schritt als learning_help mit kind=explanation; frage nicht erst nach dem Themenbereich. Zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
+    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Fragen zum Ziel, zur Prüfung, zur Sicherheit oder zur Freigabe des aktuellen Challenge-Schritts sind learning_help. Bittet der Lernende um einen Denkanstoß oder kleinen Hinweis und ist ein aktueller Schritt vorhanden, liefere selbst genau einen inhaltlichen konzeptionellen Prüfpunkt aus diesem Schritt mit kind=explanation; kündige den Hinweis nicht nur mit Formulierungen wie „ich kann“ an und frage nicht erst nach dem Themenbereich. Zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
 };
 
 function buildSystemMessage(context: TutorLlmContext): string {
@@ -347,6 +347,19 @@ function buildSystemMessage(context: TutorLlmContext): string {
   };
   const otherRefs = context.allowedUiTargetRefs.filter((ref) => !stepRefs.includes(ref));
   const modeGuidance = MODE_GUIDANCE[context.mode];
+  const curatedIntentMap = context.glossary
+    ?.filter(
+      (
+        entry,
+      ): entry is typeof entry & {
+        tutorIntent: NonNullable<typeof entry.tutorIntent>;
+      } => Boolean(entry.tutorIntent),
+    )
+    .map(
+      ({ term, aliases, tutorIntent }) =>
+        `- ${term}${aliases.length > 0 ? ` / ${aliases.join(" / ")}` : ""} => intent=${tutorIntent}`,
+    )
+    .join("\n");
   const observed = context.reportedLearnerState;
   const reportedLearningState = observed
     ? [
@@ -440,23 +453,6 @@ function buildSystemMessage(context: TutorLlmContext): string {
                 `- ${term}${aliases.length > 0 ? ` (Aliase: ${aliases.join(", ")})` : ""}: ${simple} ${advanced}`,
             )
             .join("\n")}`,
-          ...(context.glossary.some(({ tutorIntent }) => tutorIntent)
-            ? [
-                `Kuratierte Intent-Zuordnung für direkte Begriffs-, Vergleichs- und Funktionsfragen (einschließlich Aliase):\n${context.glossary
-                  .filter(
-                    (
-                      entry,
-                    ): entry is typeof entry & {
-                      tutorIntent: NonNullable<typeof entry.tutorIntent>;
-                    } => Boolean(entry.tutorIntent),
-                  )
-                  .map(
-                    ({ term, aliases, tutorIntent }) =>
-                      `- ${term}${aliases.length > 0 ? ` / ${aliases.join(" / ")}` : ""} => intent=${tutorIntent}`,
-                  )
-                  .join("\n")}`,
-              ]
-            : []),
         ]
       : []),
     ...(context.platformKnowledge?.length
@@ -467,6 +463,16 @@ function buildSystemMessage(context: TutorLlmContext): string {
         ]
       : []),
     ...responseContract,
+    ...(curatedIntentMap
+      ? [
+          `LETZTER INTENT-CHECK – verbindliche Zuordnung für direkte Begriffs-, Vergleichs- und Funktionsfragen einschließlich Aliase, sofern kein vorrangiger Aufgaben-, Plattform-, Feedback- oder Meldekontext vorliegt:\n${curatedIntentMap}`,
+        ]
+      : []),
+    ...(context.mode === "challenge" && context.step
+      ? [
+          "LETZTER CHALLENGE-CHECK: Bezieht sich die Nachricht auf Ziel, Prüfung, Sicherheit oder Freigabe des aktuellen Challenge-Schritts, nutze intent=learning_help. Bei einer Bitte um einen Hinweis liefere genau einen inhaltlichen Prüfpunkt aus dem sicheren Coaching-Fokus; antworte nicht nur, dass du einen Hinweis geben könntest.",
+        ]
+      : []),
   ].join("\n\n");
 }
 

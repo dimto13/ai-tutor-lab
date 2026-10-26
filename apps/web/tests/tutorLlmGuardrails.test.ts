@@ -204,9 +204,10 @@ test("system prompt uses the scenario glossary as authoritative domain grounding
     /Fachbegriffe dieses Szenarios \(serverseitig kuratierte Definitionen\)/,
   );
   assert.match(systemMessage, /Model Context Protocol \(MCP\).*offener Standard.*Werkzeuge/);
-  assert.match(systemMessage, /Kuratierte Intent-Zuordnung für direkte Begriffs-/);
+  assert.match(systemMessage, /LETZTER INTENT-CHECK.*direkte Begriffs-/);
   assert.match(systemMessage, /MCP \/ MCP-Server => intent=tool_question/);
   assert.match(systemMessage, /Zuordnung ist.*verbindlich/);
+  assert.ok(systemMessage.indexOf("LETZTER INTENT-CHECK") > systemMessage.indexOf("KLASSIFIZIERE"));
   assert.match(systemMessage, /MCP-Server stellt definierte Werkzeuge und Ressourcen bereit/);
   assert.ok(
     systemMessage.indexOf("Fachbegriffe dieses Szenarios") <
@@ -274,7 +275,7 @@ test("explore and challenge use different teaching policies without a Guided hin
     assert.doesNotMatch(prompt, /Geheime Fehlerursache/);
     if (mode === "challenge") {
       assert.match(prompt, /verrate nicht ungefragt die komplette Lösung/);
-      assert.match(prompt, /genau einen konzeptionellen Prüfpunkt/);
+      assert.match(prompt, /genau einen inhaltlichen konzeptionellen Prüfpunkt/);
       assert.match(prompt, /weder mehrere Lösungsphasen noch Dateinamen/);
       assert.match(prompt, /keine Guided-Hilfestufen/);
     } else {
@@ -447,6 +448,9 @@ test("Challenge exposes only its safe coaching focus, never solution-bearing con
   assert.match(prompt, /Sicherer Coaching-Fokus: Eigenständige Prüfung statt Lösungsweg/);
   assert.match(prompt, /lösungsnahe authored Anweisung.*absichtlich nicht im Modellkontext/);
   assert.match(prompt, /keine vollständige Lösungsreihenfolge/);
+  assert.match(prompt, /LETZTER CHALLENGE-CHECK/);
+  assert.match(prompt, /Ziel, Prüfung, Sicherheit oder Freigabe.*intent=learning_help/);
+  assert.match(prompt, /antworte nicht nur, dass du einen Hinweis geben könntest/);
   assert.doesNotMatch(prompt, /VERBOTENE_/);
 });
 
