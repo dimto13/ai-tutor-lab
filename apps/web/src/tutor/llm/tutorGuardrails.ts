@@ -237,7 +237,7 @@ export function tutorModelOutputJsonSchema(
           type: "string",
           enum: [...TUTOR_MODEL_INTENTS],
           description:
-            "Absicht der aktuellen Nachricht: Aufgabe, Lernmodus, Ziel oder Prüfung=learning_help; TrainLabs-Bedienung=platform_question; konkretes simuliertes Werkzeug=tool_question; allgemeiner Begriff=general_question; Defekt=problem_report; gewünschte neue Funktion=feature_request; Bewertung=feedback; Gruß/Dank=smalltalk; nicht zuordenbar=unclear.",
+            "Absicht der aktuellen Nachricht: Aufgabe, Lernmodus, Ziel oder Prüfung=learning_help; TrainLabs-Bedienung=platform_question; konkretes simuliertes Werkzeug=tool_question; allgemeiner Begriff=general_question; Defekt=problem_report; gewünschte neue Funktion=feature_request; bewertende Aussage wie 'Erklärung ist kompliziert'=feedback, nur ausdrückliche Bitte um Erklärung=learning_help; Gruß/Dank=smalltalk; nicht zuordenbar=unclear.",
         },
         confidence: {
           type: "string",
@@ -292,7 +292,7 @@ const MODE_GUIDANCE: Readonly<Record<TutorLlmContext["mode"], string>> = {
   explore:
     "Explore: Erkläre das erfragte UI-Element und seinen Zweck. Fördere eigenes Erkunden, ohne eine verpflichtende Klickreihenfolge oder bestandene Schritte zu behaupten.",
   challenge:
-    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
+    "Challenge: Erkläre Begriffe und Denkansätze auf Nachfrage, aber verrate nicht ungefragt die komplette Lösung oder eine präzise Klickfolge. Bittet der Lernende nur um einen Denkanstoß oder kleinen Hinweis, nenne genau einen konzeptionellen Prüfpunkt oder stelle eine leitende Frage; zähle weder mehrere Lösungsphasen noch Dateinamen, Zielinhalt oder die vollständige Reihenfolge auf. Es stehen keine Guided-Hilfestufen zur Verfügung; behaupte keine bestandene Prüfung.",
 };
 
 function buildSystemMessage(context: TutorLlmContext): string {
@@ -366,6 +366,7 @@ function buildSystemMessage(context: TutorLlmContext): string {
     "learning_help=Frage zur Ausführung, Begründung, Kontrolle oder zum Ziel der aktuellen Aufgabe sowie zum Verhalten des aktuell gewählten Trainingsmodus; platform_question=Bedienung der TrainLabs-Plattform außerhalb der aktuellen Lernaufgabe, etwa Navigation, Fortschritt oder Moduswechsel; tool_question=Funktion oder Bedienung eines konkreten simulierten Werkzeugs; general_question=allgemeiner Begriff oder Sachverhalt unabhängig von der aktuellen Ausführung; smalltalk=Gruß/Dank; unclear=nicht belastbar zuordenbar.",
     "Intent-Grenzbeispiele: „Kann ich in diesem Modus ohne feste Reihenfolge üben?“ => intent=learning_help. „Wie prüfe ich bei dieser Aufgabe die verwendeten Eingaben?“ => intent=learning_help. „Wo finde ich das Terminal?“ => intent=tool_question. „Was bedeutet Verschlüsselung im Allgemeinen?“ => intent=general_question. „Ich wünsche mir zusätzlich eine Exportfunktion.“ => intent=feature_request, kind=feedback. „Diese Erklärung ist unverständlich.“ => intent=feedback, kind=feedback. „Bitte erkläre mir den Inhalt einfacher.“ => intent=learning_help.",
     "Eine vage Störungsmeldung ohne betroffenes Objekt, beobachtbares Verhalten oder andere prüfbare Einzelheit ist unclear und braucht eine Rückfrage. Setze confidence nur high, wenn du die Absicht wirklich begründen kannst, sonst low und frage nach.",
+    "Leite keine unausgesprochene Bitte ab: Eine bloße Bewertung wie „zu kompliziert“, „zu lang“ oder „unverständlich“ bleibt feedback. Erst Formulierungen wie „erkläre“, „hilf mir“ oder eine echte Frage verlangen learning_help.",
     "Für problem_report/feature_request/feedback: gib eine kurze sachliche Bestätigung, kind=feedback und KEINE automatische Meldung. Die Oberfläche bietet erst nach Nutzerbestätigung den Versand an. Für smalltalk und andere klare Frageabsichten nutze kind=explanation oder bei einer konkreten UI-Handlung ui_action; bei unklarer Absicht kind=clarification. Kombiniere niemals smalltalk mit kind=feedback.",
     "Die Antwort beantwortet die Nutzerfrage direkt. Erwähne darin niemals die Klassifikation, den Intent, das Antwortschema oder dass etwas eine Frage beziehungsweise Anforderung sei.",
     "Beende jede Antwort vollständig. Brich keinen Satz und keine Aufzählung mitten im Gedanken ab.",

@@ -249,6 +249,8 @@ test("explore and challenge use different teaching policies without a Guided hin
     assert.doesNotMatch(prompt, /Geheime Fehlerursache/);
     if (mode === "challenge") {
       assert.match(prompt, /verrate nicht ungefragt die komplette Lösung/);
+      assert.match(prompt, /genau einen konzeptionellen Prüfpunkt/);
+      assert.match(prompt, /weder mehrere Lösungsphasen noch Dateinamen/);
       assert.match(prompt, /keine Guided-Hilfestufen/);
     } else {
       assert.match(prompt, /Fördere eigenes Erkunden/);
