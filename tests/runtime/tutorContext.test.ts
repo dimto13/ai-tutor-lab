@@ -47,6 +47,16 @@ test("tutor context grounds scenario vocabulary in the curated glossary", async 
         "Ein MCP-Server stellt definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste. MCP erweitert damit die Reichweite des Agenten; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
     },
   );
+  assert.deepEqual(
+    context.glossary?.find(({ term }) => term === "JSON-RPC 2.0"),
+    {
+      term: "JSON-RPC 2.0",
+      simple:
+        "JSON-RPC ist ein transportunabhängiges Protokoll für Methodenaufrufe mit JSON-Nachrichten.",
+      advanced:
+        'Eine JSON-RPC-2.0-Anfrage enthält jsonrpc: "2.0", method, optional params und eine id für die Zuordnung der Antwort. Eine Benachrichtigung lässt die id weg; Antworten enthalten entweder result oder error. HTTP ist ein möglicher, aber nicht vorgeschriebener Transport.',
+    },
+  );
 });
 
 test("explore tutor context adds the explore targets and falls back to the step's why", async () => {

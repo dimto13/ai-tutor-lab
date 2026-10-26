@@ -51,6 +51,11 @@
   ],
   "audience": {
     "personaId": "non-programmer",
-    "glossaryConcepts": ["research.source_evidence", "classification.ai_policy", "github.copilot"]
+    "glossaryConcepts": [
+      "research.source_evidence",
+      "classification.ai_policy",
+      "github.copilot",
+      "ai.rag"
+    ]
   }
 }

@@ -12,7 +12,13 @@
   ],
   "audience": {
     "personaId": "non-programmer",
-    "glossaryConcepts": ["ai.agent", "copilot.mcp", "github.copilot", "artifact.preview"]
+    "glossaryConcepts": [
+      "ai.agent",
+      "copilot.mcp",
+      "protocol.json_rpc",
+      "github.copilot",
+      "artifact.preview"
+    ]
   },
   "environment": {
     "productId": "vscode",

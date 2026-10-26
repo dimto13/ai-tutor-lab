@@ -113,7 +113,7 @@ test("accepts an action only when every referenced UI target exists in the curre
   );
   assert.match(
     provider.requests[0]?.messages[0]?.content ?? "",
-    /learning_help=Hilfe zur aktuellen Aufgabe, zum Lernablauf oder zum Verhalten des aktuell gewählten Trainingsmodus/,
+    /learning_help=Frage zur Ausführung, Begründung, Kontrolle oder zum Ziel der aktuellen Aufgabe/,
   );
   assert.deepEqual(
     provider.requests[0]?.structuredOutput,
@@ -183,6 +183,11 @@ test("system prompt uses the scenario glossary as authoritative domain grounding
   );
   assert.match(systemMessage, /Model Context Protocol \(MCP\).*offener Standard.*Werkzeuge/);
   assert.match(systemMessage, /MCP-Server stellt definierte Werkzeuge und Ressourcen bereit/);
+  assert.ok(
+    systemMessage.indexOf("Fachbegriffe dieses Szenarios") <
+      systemMessage.lastIndexOf("KLASSIFIZIERE jede freie Nachricht"),
+    "the compact response contract must follow the potentially long grounding context",
+  );
 });
 
 test("guided prompt uses authored explanation, graded hints and explicitly uncertain diagnostics", async () => {
