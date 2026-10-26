@@ -84,6 +84,7 @@ const { values } = parseArgs({
     "run-real-model": { type: "boolean", default: false },
     "allow-local-rotator": { type: "boolean", default: false },
     screen: { type: "boolean", default: false },
+    "reasoning-effort": { type: "string" },
   },
 });
 if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1") {
@@ -93,6 +94,11 @@ if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1
 }
 
 const configuration = loadLlmProviderConfig();
+const reasoningEffort = values["reasoning-effort"] ?? null;
+if (reasoningEffort !== null && (reasoningEffort !== "none" || !values.screen))
+  throw new Error(
+    "Only --reasoning-effort none is allowed, and only for a screen; no request made",
+  );
 const configuredLocalModel = localModelName(configuration.model);
 if (!APPROVED_LOCAL_MODELS.has(configuredLocalModel))
   throw new Error("Model is not in the approved #575 local candidate set; no request made");
@@ -162,7 +168,13 @@ for (const entry of qualityCases) {
   const guardedFetch: typeof fetch = async (input, init) => {
     requests += 1;
     if (requests !== 1) throw new Error("QA forbids model retries and second requests");
-    const response = await fetch(input, init);
+    const body = reasoningEffort
+      ? JSON.stringify({
+          ...(JSON.parse(String(init?.body)) as Record<string, unknown>),
+          reasoning_effort: reasoningEffort,
+        })
+      : init?.body;
+    const response = await fetch(input, { ...init, body });
     httpStatus = response.status;
     for (const name of ["via", "x-ollama-account", "x-ollama-route"]) {
       const value = response.headers.get(name);
@@ -309,6 +321,7 @@ const result = {
   evaluationMode: values.screen ? "screen" : "full",
   head,
   model: configuration.model,
+  reasoningEffort,
   transport: localRotator
     ? "NAS-rotator-@local; NOT authenticated UI/server/relay acceptance"
     : "direct-local-Ollama-service-only; NOT authenticated UI/server/relay acceptance",
@@ -347,6 +360,7 @@ console.log(
     head,
     evaluationMode: result.evaluationMode,
     model: result.model,
+    reasoningEffort,
     count: result.count,
     heldOutCount: result.heldOutCount,
     intentHits,

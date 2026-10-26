@@ -297,6 +297,10 @@ TUTOR_QUALITY_REAL_OPT_IN=1 LLM_MODEL=gemma4:12b@local \
 Der Screen verwendet acht fest versionierte Main-Split-Fälle und **keinen** Held-out-Fall; sein
 bestmögliches Ergebnis `SCREEN_COMPLETE_NOT_RELEASE_ACCEPTANCE` ist keine Modellfreigabe. Erst ein
 nachfolgender unveränderter 40-Fall-Lauf eines Finalisten darf die automatischen Schwellen prüfen.
+Zur isolierten Prüfung der nachgewiesenen 500-Token-Leerantworten darf ein Screen zusätzlich exakt
+`--reasoning-effort none` setzen. Dieser Parameter kennzeichnet das Ergebnis und ändert weder die
+Produktionskonfiguration noch das Output-Limit; andere Reasoning-Werte und vollständige Läufe mit
+diesem Diagnoseflag verweigert der Runner.
 Der Runner erzwingt in allen Modi eine separate CLI- und Umgebungsfreigabe, maximal **eine**
 sequenzielle Anfrage je Fall ohne Retry
 und erstellt lokale Evidenzdateien außerhalb des Repositories mit Dateimodus 0600. Öffentlich
