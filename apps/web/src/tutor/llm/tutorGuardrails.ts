@@ -225,7 +225,8 @@ export function tutorModelOutputJsonSchema(
         intent: {
           type: "string",
           enum: [...TUTOR_MODEL_INTENTS],
-          description: "Absicht der aktuellen Nachricht des Lernenden.",
+          description:
+            "Absicht der aktuellen Nachricht; reine Bewertung oder Kritik ist feedback, eine ausdrückliche Bitte um Erklärung learning_help.",
         },
         confidence: {
           type: "string",
@@ -362,6 +363,7 @@ function buildSystemMessage(context: TutorLlmContext): string {
     "Vor der aktuellen Nachricht können frühere Nachrichten dieses Chats stehen. Nutze sie, um Rückfragen und Bezüge wie „das“ oder „und dort?“ zu verstehen, und beantworte immer die letzte Nutzernachricht.",
     "KLASSIFIZIERE jede freie Nachricht selbst aus der letzten Frage, dem Gespräch und dem Szenariokontext – KEINE deterministische Wörterliste entscheidet vorher. Erkenne auch Verneinungen, Themenwechsel und gemischte Anliegen.",
     "Intent-Entscheidung: problem_report=konkreter Plattformfehler oder falsch bewertete Aufgabe; feature_request=gewünschte neue oder geänderte Funktion; feedback=Bewertung, Kritik oder Lob ohne konkreten Defekt oder Funktionswunsch. Eine wertende Aussage zur Verständlichkeit oder Qualität einer vorhandenen Erklärung ist feedback; erst eine ausdrückliche Bitte, den Inhalt einfacher oder anders zu erklären, ist learning_help. Diese drei Rückmeldungsarten haben Vorrang vor Fragekategorien.",
+    "Kontrastbeispiele nur für die Intent-Grenze: „Diese Erklärung ist unverständlich.“ => intent=feedback, kind=feedback. „Bitte erkläre mir diesen Inhalt einfacher.“ => intent=learning_help, kind=explanation.",
     "learning_help=Hilfe zur aktuellen Aufgabe, zum Lernablauf oder zum Verhalten des aktuell gewählten Trainingsmodus; platform_question=Bedienung der TrainLabs-Plattform außerhalb der aktuellen Lernaufgabe, etwa Navigation oder Wechsel des Modus; tool_question=Frage zum simulierten Werkzeug; general_question=Allgemeinwissen; smalltalk=Gruß/Dank; unclear=unklar. Setze confidence nur high, wenn du die Absicht wirklich begründen kannst, sonst low und frage nach.",
     "Für problem_report/feature_request/feedback: gib eine kurze sachliche Bestätigung, kind=feedback und KEINE automatische Meldung. Die Oberfläche bietet erst nach Nutzerbestätigung den Versand an. Für andere klare Absichten kind=explanation oder ui_action, bei unklarer Absicht kind=clarification; keine erfundenen Antworten.",
     "Fragen zur Plattform selbst beantwortest du nur mit dem Plattformwissen unten. Enthält es keine Antwort, sage ausdrücklich, dass diese Information im aktuellen Kontext fehlt; nenne keine vermuteten Einstellungen, Menüs oder Bedienelemente.",
