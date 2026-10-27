@@ -55,7 +55,7 @@ export function loadRelayConfig(env = process.env) {
     fallbackTimeoutSeconds: positiveInteger(env["TUTOR_RELAY_FALLBACK_TIMEOUT_SECONDS"], 9),
     // Amplify Hosting ends SSR requests after 30 s; the relay answers or gives up well before.
     deadlineMs: positiveInteger(env["TUTOR_RELAY_DEADLINE_MS"], 22_000),
-    // Unset by default: without its reasoning step gemma4:e4b drops `kind` and `uiTargetRefs`.
+    // Provider-neutral default; the closed-beta resource pins the separately quality-tested value.
     reasoningEffort: env["TUTOR_RELAY_REASONING_EFFORT"] ?? "",
   };
 }

@@ -14,5 +14,7 @@ export const tutorRelay = defineFunction({
     // The selected local model spent the 500-token budget on hidden reasoning unless reasoning was
     // disabled. The exact setting below is covered by the real 40-case quality gate in #575.
     TUTOR_RELAY_REASONING_EFFORT: "none",
+    // This is the non-interactive SSH host alias actually configured for the relay owner on RMI.
+    TUTOR_RELAY_SSH_HOST: "nas_192_168_178_81",
   },
 });
