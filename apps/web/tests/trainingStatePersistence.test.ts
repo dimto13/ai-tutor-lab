@@ -657,3 +657,133 @@ test("Guided restart fails closed on checkpoint deletion error and succeeds on r
   assert.equal(await server.loadRuntimeSnapshot(key, secondCheckpointId), null);
   assert.equal(await server.loadRuntimeSnapshot(key, runtimeId), null);
 });
+
+test("a pending checkpoint load cannot recreate old Guided state after restart (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const twoStepScenario: Scenario = {
+    ...scenario,
+    steps: [...scenario.steps, { ...scenario.steps[0], id: "two", title: "Two" }],
+  };
+  const runtimeId = "artifact-preview";
+  const firstCheckpointId = `${runtimeId}::guided-step-checkpoint::one`;
+  const secondCheckpointId = `${runtimeId}::guided-step-checkpoint::two`;
+  let signalLoadStarted: (() => void) | undefined;
+  let releasePendingLoad: (() => void) | undefined;
+  let holdFirstCheckpointLoad = true;
+  let firstCheckpointDeletes = 0;
+  const loadStarted = new Promise<void>((resolve) => {
+    signalLoadStarted = resolve;
+  });
+  const deferredRepository: TrainingStateRepository = {
+    loadSession: (stateKey) => server.loadSession(stateKey),
+    saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
+    loadRuntimeSnapshot: async (stateKey, id) => {
+      const captured = await server.loadRuntimeSnapshot(stateKey, id);
+      if (id === firstCheckpointId && holdFirstCheckpointLoad) {
+        holdFirstCheckpointLoad = false;
+        await new Promise<void>((resolve) => {
+          releasePendingLoad = resolve;
+          signalLoadStarted?.();
+        });
+      }
+      return captured;
+    },
+    saveRuntimeSnapshot: (stateKey, id, snapshot, options) =>
+      server.saveRuntimeSnapshot(stateKey, id, snapshot, options),
+    deleteRuntimeSnapshot: (stateKey, id, options) => {
+      if (id === firstCheckpointId) firstCheckpointDeletes += 1;
+      return server.deleteRuntimeSnapshot(stateKey, id, options);
+    },
+  };
+  const persistence = new TrainingStatePersistence(deferredRepository, key, twoStepScenario);
+  const runtimeState = { marker: "old-attempt" };
+  const runtime = {
+    id: runtimeId,
+    async snapshot() {
+      return { marker: runtimeState.marker };
+    },
+    async restore() {
+      return;
+    },
+  } as unknown as RuntimeAdapter;
+  const navigation = new GuidedNavigationCoordinator(persistence, [runtime]);
+
+  const initial = (await persistence.loadSession()).session;
+  const oldAttempt = completeTrainingStep(initial, twoStepScenario, "one");
+  assert.equal(await persistence.saveSession(oldAttempt), null);
+  await navigation.ensureStepEntryCheckpoints("two");
+  assert.equal(await server.loadRuntimeSnapshot(key, firstCheckpointId), null);
+  assert.notEqual(await server.loadRuntimeSnapshot(key, secondCheckpointId), null);
+
+  // The old attempt captured its runtime, but its first-step checkpoint read has not returned.
+  const pendingOldCheckpoint = navigation.ensureStepEntryCheckpoints("one");
+  await loadStarted;
+  const nextAttempt = createTrainingSession(
+    twoStepScenario,
+    twoStepScenario.id,
+    oldAttempt.startedAt + 1000,
+    key.subject,
+  );
+  const progressed = completeTrainingStep(nextAttempt, twoStepScenario, "one");
+  let beganNewAttempt = false;
+  const restart = restartAfterRuntimeCleanup(
+    persistence,
+    () => navigation.reset(["one", "two"]),
+    [runtimeId],
+    async () => {
+      beganNewAttempt = true;
+      assert.equal(await persistence.saveSession(progressed), null);
+      runtimeState.marker = "new-attempt-step-two";
+      await navigation.ensureStepEntryCheckpoints("two");
+    },
+  );
+
+  // The synthetic repository performs no network I/O. One event-loop turn allows any
+  // premature reset deletes to run while the old load is deliberately still held.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const deletedBeforeOldLoadSettled = firstCheckpointDeletes > 0;
+  const startedBeforeOldLoadSettled = beganNewAttempt;
+  const held = await server.loadSession(key);
+  const heldRevision = held?.revision;
+  const heldStartedAt = held?.value.startedAt;
+  const heldActiveStepId = held?.value.activeStepId;
+  const heldStatuses = held?.value.statuses;
+  const heldFinishedAt = held?.value.finishedAt;
+
+  if (!releasePendingLoad) throw new Error("Old checkpoint load was not held");
+  releasePendingLoad();
+  await Promise.all([pendingOldCheckpoint, restart]);
+
+  assert.equal(
+    deletedBeforeOldLoadSettled,
+    false,
+    "reset must drain pending checkpoint writers before deleting old keys",
+  );
+  assert.equal(
+    startedBeforeOldLoadSettled,
+    false,
+    "new attempt must not start while an old checkpoint load is pending",
+  );
+  assert.equal(heldRevision, 1);
+  assert.equal(heldStartedAt, oldAttempt.startedAt);
+  assert.equal(heldActiveStepId, "two");
+  assert.deepEqual(heldStatuses, oldAttempt.statuses);
+  assert.equal(heldFinishedAt, null);
+
+  const saved = await server.loadSession(key);
+  assert.equal(saved?.revision, 2);
+  assert.equal(saved?.value.startedAt, nextAttempt.startedAt);
+  assert.equal(saved?.value.activeStepId, "two");
+  assert.equal(saved?.value.statuses.one, "COMPLETED");
+  assert.equal(saved?.value.finishedAt, null);
+  assert.equal(
+    await server.loadRuntimeSnapshot(key, firstCheckpointId),
+    null,
+    "old pending checkpoint must not reappear after successful cleanup",
+  );
+  assert.deepEqual((await server.loadRuntimeSnapshot(key, secondCheckpointId))?.value, {
+    version: 1,
+    stepId: "two",
+    snapshot: { marker: "new-attempt-step-two" },
+  });
+});
