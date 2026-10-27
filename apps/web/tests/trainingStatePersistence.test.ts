@@ -628,12 +628,7 @@ test("Guided restart fails closed on checkpoint deletion error and succeeds on r
   const resetOldCheckpoints = () => navigation.reset(["one", "two"]);
 
   await assert.rejects(
-    restartAfterRuntimeCleanup(
-      persistence,
-      resetOldCheckpoints,
-      [runtimeId],
-      beginNewAttempt,
-    ),
+    restartAfterRuntimeCleanup(persistence, resetOldCheckpoints, [runtimeId], beginNewAttempt),
     (error: unknown) => error === failedDelete,
   );
   assert.equal(beganNewAttempt, false, "failed cleanup must not publish a new attempt");
