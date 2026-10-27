@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   TrainingStateUnavailableError,
   createTrainingSession,
+  completeTrainingStep,
   recordLastAction,
 } from "@ai-train-lab/training-engine";
 import type {
@@ -346,4 +347,115 @@ test("a failed authoritative write for a finished training reaches the caller", 
   // The serialized write chain stays usable after the rejection.
   await assert.rejects(failing.saveSession(finished), TrainingStateUnavailableError);
   assert.equal((await persistence.loadSession()).session.finishedAt, null);
+});
+
+
+// #606 / 27-Oct Cloud differential: restart does not await runtime cleanup.
+// Hold the old delete while the new attempt and its runtime mutation are queued.
+// The coordinator must serialize the later snapshot write behind the delete,
+// while the independently persisted session keeps the new attempt identity.
+test("a queued restart deletion cannot erase the new attempt snapshot (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const runtimeId = "artifact-preview";
+  let signalDeleteStarted: (() => void) | undefined;
+  let releaseDelete: (() => void) | undefined;
+  const deleteStarted = new Promise<void>((resolve) => {
+    signalDeleteStarted = resolve;
+  });
+  const delayedRepository: TrainingStateRepository = {
+    loadSession: (stateKey) => server.loadSession(stateKey),
+    saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
+    loadRuntimeSnapshot: (stateKey, id) => server.loadRuntimeSnapshot(stateKey, id),
+    saveRuntimeSnapshot: (stateKey, id, snapshot, options) =>
+      server.saveRuntimeSnapshot(stateKey, id, snapshot, options),
+    deleteRuntimeSnapshot: async (stateKey, id, options) => {
+      if (id === runtimeId) {
+        await new Promise<void>((resolve) => {
+          releaseDelete = resolve;
+          signalDeleteStarted?.();
+        });
+      }
+      return server.deleteRuntimeSnapshot(stateKey, id, options);
+    },
+  };
+  const persistence = new TrainingStatePersistence(delayedRepository, key, scenario);
+  const originalSession = (await persistence.loadSession()).session;
+  const started = recordLastAction(originalSession, "artifact.old");
+  await persistence.saveSession(started);
+  await persistence.saveRuntimeSnapshot(runtimeId, { appliedRevisionIds: ["old"] });
+  assert.deepEqual(await persistence.loadRuntimeSnapshot(runtimeId), {
+    appliedRevisionIds: ["old"],
+  });
+
+  const pendingCleanup = persistence.deleteRuntimeSnapshot(runtimeId);
+  await deleteStarted;
+  const nextSession = createTrainingSession(
+    scenario,
+    scenario.id,
+    started.startedAt + 1000,
+    key.subject,
+  );
+  const pendingSessionWrite = persistence.saveSession(nextSession);
+  const nextSnapshot = {
+    appliedRevisionIds: ["summary-page-v2"],
+    verifiedIds: ["summary-page"],
+  };
+  const pendingSnapshotWrite = persistence.saveRuntimeSnapshot(runtimeId, nextSnapshot);
+
+  if (!releaseDelete) throw new Error("Restart cleanup did not reach the delayed delete");
+  releaseDelete();
+  const [sessionConflict] = await Promise.all([
+    pendingSessionWrite,
+    pendingCleanup,
+    pendingSnapshotWrite,
+  ]);
+  assert.equal(sessionConflict, null);
+  const persisted = await server.loadSession(key);
+  assert.equal(persisted?.revision, 2);
+  assert.equal(persisted?.value.startedAt, nextSession.startedAt);
+  assert.equal(persisted?.value.activeStepId, nextSession.activeStepId);
+  assert.deepEqual(persisted?.value.statuses, nextSession.statuses);
+  assert.equal(persisted?.value.finishedAt, null);
+  const runtime = await server.loadRuntimeSnapshot(key, runtimeId);
+  assert.notEqual(runtime?.revision, null);
+  assert.deepEqual(runtime?.value, nextSnapshot);
+});
+
+// #606 / 27-Oct Cloud differential: a competing client can write a newer
+// authoritative step while another client still holds the original revision.
+// The stale writer must surface the server winner instead of overwriting it.
+test("a concurrent session conflict retains the authoritative step and attempt (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const twoStepScenario: Scenario = {
+    ...scenario,
+    steps: [
+      ...scenario.steps,
+      {
+        ...scenario.steps[0],
+        id: "two",
+        title: "Two",
+      },
+    ],
+  };
+  const firstClient = new TrainingStatePersistence(server, key, twoStepScenario);
+  const staleClient = new TrainingStatePersistence(server, key, twoStepScenario);
+  const initial = (await firstClient.loadSession()).session;
+  await staleClient.loadSession();
+
+  const completedFirstStep = completeTrainingStep(initial, twoStepScenario, "one");
+  assert.equal(completedFirstStep.activeStepId, "two");
+  assert.equal(completedFirstStep.statuses["one"], "COMPLETED");
+  assert.equal(await firstClient.saveSession(completedFirstStep), null);
+
+  const staleAttempt = recordLastAction(initial, "stale-client-action");
+  const authoritative = await staleClient.saveSession(staleAttempt);
+  assert.equal(authoritative?.startedAt, initial.startedAt);
+  assert.equal(authoritative?.activeStepId, "two");
+  assert.equal(authoritative?.statuses["one"], "COMPLETED");
+  assert.equal(authoritative?.finishedAt, null);
+  const stored = await server.loadSession(key);
+  assert.equal(stored?.revision, 1);
+  assert.equal(stored?.value.activeStepId, "two");
+  assert.equal(stored?.value.statuses["one"], "COMPLETED");
+  assert.equal(stored?.value.startedAt, initial.startedAt);
 });
