@@ -21,6 +21,7 @@ const context: TutorLlmContext = {
     rationale: "So siehst du Dateien im Workspace.",
   },
   allowedUiTargetRefs: ["vscode.activityBar.explorer"],
+  uiTargetLabels: { "vscode.activityBar.explorer": "Explorer" },
 };
 
 class FakeProvider implements LlmProvider {
@@ -585,6 +586,50 @@ test("does not mistake a Klick compound noun for an ungrounded UI instruction", 
 
   assert.equal(result.status, "ok");
   assert.equal(result.answer, "Das Ziel ist keine Reproduktion eines Klick- oder Promptpfads.");
+});
+
+test("replaces a raw internal UI reference with its trusted visible label", async () => {
+  const provider = new FakeProvider(
+    "provider-a",
+    response({
+      answer: "Den Bereich sehen Sie im Element vscode.activityBar.explorer.",
+      kind: "explanation",
+      uiTargetRefs: ["vscode.activityBar.explorer"],
+    }),
+  );
+
+  const result = await service(provider).answer({
+    sessionKey: "session-visible-ui-label",
+    context,
+    question: { question: "Wo sehe ich den Bereich?" },
+    includeUserCode: false,
+  });
+
+  assert.equal(result.status, "ok");
+  assert.equal(result.answer, "Den Bereich sehen Sie im Element Explorer.");
+  assert.deepEqual(result.uiTargetRefs, ["vscode.activityBar.explorer"]);
+});
+
+test("fails closed when the visible answer contains an unknown internal UI reference", async () => {
+  const provider = new FakeProvider(
+    "provider-a",
+    response({
+      answer: "Die Anzeige gehört zum Element vscode.invented.panel.",
+      kind: "explanation",
+      uiTargetRefs: ["vscode.activityBar.explorer"],
+    }),
+  );
+
+  const result = await service(provider).answer({
+    sessionKey: "session-unknown-visible-ui-ref",
+    context,
+    question: { question: "Was ist diese Anzeige?" },
+    includeUserCode: false,
+  });
+
+  assert.equal(result.status, "guardrail");
+  assert.doesNotMatch(result.answer, /vscode\./);
+  assert.deepEqual(result.uiTargetRefs, []);
 });
 
 test("earlier chat turns reach the provider before the current question, answers as JSON", async () => {

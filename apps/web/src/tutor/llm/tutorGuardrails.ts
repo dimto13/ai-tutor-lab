@@ -257,7 +257,7 @@ export function tutorModelOutputJsonSchema(
           minLength: 1,
           maxLength: 1_200,
           description:
-            "Hilfreiche Antwort auf Deutsch in höchstens drei vollständigen Klartextsätzen; ohne Markdown und mit Satzzeichen abgeschlossen.",
+            "Hilfreiche Antwort auf Deutsch in höchstens drei vollständigen Klartextsätzen; ohne Markdown, interne UiTargetRefs oder technische UI-IDs und mit Satzzeichen abgeschlossen.",
         },
         kind: {
           type: "string",
@@ -531,9 +531,40 @@ function buildUserMessage(question: TutorLlmQuestion, includeUserCode: boolean):
   return `${text}\n\nUSER_CODE_BEGIN\n${question.userCode}\nUSER_CODE_END`;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Replaces known internal refs with trusted labels and rejects any remaining ref-like UI ID. */
+function visibleUiLabels(
+  answer: string,
+  allowedUiTargetRefs: readonly string[],
+  uiTargetLabels: Readonly<Record<string, string>> | undefined,
+): string | null {
+  let visibleAnswer = answer;
+  for (const ref of [...new Set(allowedUiTargetRefs)].sort((a, b) => b.length - a.length)) {
+    if (!visibleAnswer.includes(ref)) continue;
+    const label = uiTargetLabels?.[ref]?.trim();
+    if (!label) return null;
+    visibleAnswer = visibleAnswer.replaceAll(ref, label);
+  }
+
+  const namespaces = new Set(
+    allowedUiTargetRefs.map((ref) => ref.split(".", 1)[0]).filter((value) => Boolean(value)),
+  );
+  const stillContainsInternalRef = [...namespaces].some((namespace) =>
+    new RegExp(
+      `(?:^|[^\\p{L}\\p{N}_-])${escapeRegExp(namespace ?? "")}\\.[\\p{L}\\p{N}_-]+`,
+      "iu",
+    ).test(visibleAnswer),
+  );
+  return stillContainsInternalRef ? null : visibleAnswer;
+}
+
 function parseStructuredResponse(
   response: LlmResponse,
   allowedUiTargetRefs: readonly string[],
+  uiTargetLabels?: Readonly<Record<string, string>>,
 ): StructuredTutorResponse | null {
   const routed = routeTutorModelOutput(response.text, allowedUiTargetRefs);
   if (routed.action === "clarify") {
@@ -559,9 +590,10 @@ function parseStructuredResponse(
     };
   }
   // Output safety checking is distinct from INPUT intent recognition.
-  if (ACTION_LANGUAGE.test(routed.answer) && routed.uiTargetRefs.length === 0) return null;
+  const answer = visibleUiLabels(routed.answer, allowedUiTargetRefs, uiTargetLabels);
+  if (!answer || (ACTION_LANGUAGE.test(answer) && routed.uiTargetRefs.length === 0)) return null;
   return {
-    answer: routed.answer,
+    answer,
     kind: routed.kind,
     uiTargetRefs: routed.uiTargetRefs,
     intent: routed.intent,
@@ -659,7 +691,11 @@ export class TutorLlmService {
     }
 
     this.budgetStore.settle(reservation, response.usage.costMicros);
-    const structured = parseStructuredResponse(response, input.context.allowedUiTargetRefs);
+    const structured = parseStructuredResponse(
+      response,
+      input.context.allowedUiTargetRefs,
+      input.context.uiTargetLabels,
+    );
     if (!structured) {
       audit({
         status: "guardrail",
