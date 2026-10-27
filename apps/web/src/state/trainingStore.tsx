@@ -371,7 +371,8 @@ export function TrainingProvider({
         restartPendingRef.current ||
         !persistence ||
         !scenarioRuntimes.some((runtime) => runtime.id === runtimeId)
-      ) return;
+      )
+        return;
       void persistence.saveRuntimeSnapshot(runtimeId, snapshot).catch(() => {
         // Progress remains usable when a runtime snapshot cannot be serialized or stored.
       });
@@ -457,7 +458,8 @@ export function TrainingProvider({
       mode !== "guided" ||
       !guidedNavigationCoordinator ||
       guidedReplayStepIdRef.current
-    ) return;
+    )
+      return;
     const stepId = progressRef.current.activeStepId;
     if (!stepId) return;
     try {
@@ -474,7 +476,8 @@ export function TrainingProvider({
         mode !== "guided" ||
         !persistence ||
         guidedReplayStepIdRef.current
-      ) return;
+      )
+        return;
       if (!scenarioRuntimes.some((runtime) => runtime.id === runtimeId)) return;
 
       const stepId = progressRef.current.activeStepId;
