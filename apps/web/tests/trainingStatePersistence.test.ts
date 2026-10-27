@@ -17,6 +17,8 @@ import type { StorageLike } from "../src/state/localStorageTrainingStateReposito
 import { GuidedNavigationCoordinator } from "../src/state/guidedNavigationCoordinator.ts";
 import {
   TrainingStatePersistence,
+  ensureGuidedRecoveryCheckpointPersisted,
+  guidedRecoveryCheckpointRuntimeId,
   restartAfterRuntimeCleanup,
 } from "../src/state/trainingStatePersistence.ts";
 
@@ -786,4 +788,90 @@ test("a pending checkpoint load cannot recreate old Guided state after restart (
     stepId: "two",
     snapshot: { marker: "new-attempt-step-two" },
   });
+});
+
+test("a delayed old Guided recovery read must not recreate a checkpoint after restart (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const twoStepScenario: Scenario = {
+    ...scenario,
+    steps: [...scenario.steps, { ...scenario.steps[0], id: "two", title: "Two" }],
+  };
+  const runtimeId = "artifact-preview";
+  const recoveryId = guidedRecoveryCheckpointRuntimeId(runtimeId);
+  let releaseOldRead: (() => void) | undefined;
+  let signalReadStarted: (() => void) | undefined;
+  let deferFirstRecoveryRead = true;
+  const readStarted = new Promise<void>((resolve) => {
+    signalReadStarted = resolve;
+  });
+  const deferredRepository: TrainingStateRepository = {
+    loadSession: (stateKey) => server.loadSession(stateKey),
+    saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
+    loadRuntimeSnapshot: async (stateKey, id) => {
+      const captured = await server.loadRuntimeSnapshot(stateKey, id);
+      if (id === recoveryId && deferFirstRecoveryRead) {
+        deferFirstRecoveryRead = false;
+        await new Promise<void>((resolve) => {
+          releaseOldRead = resolve;
+          signalReadStarted?.();
+        });
+      }
+      return captured;
+    },
+    saveRuntimeSnapshot: (stateKey, id, snapshot, options) =>
+      server.saveRuntimeSnapshot(stateKey, id, snapshot, options),
+    deleteRuntimeSnapshot: (stateKey, id, options) =>
+      server.deleteRuntimeSnapshot(stateKey, id, options),
+  };
+  const persistence = new TrainingStatePersistence(deferredRepository, key, twoStepScenario);
+  const initial = (await persistence.loadSession()).session;
+  const oldAttempt = completeTrainingStep(initial, twoStepScenario, "one");
+  assert.equal(oldAttempt.activeStepId, "two");
+  assert.equal(await persistence.saveSession(oldAttempt), null);
+
+  // Invoke the same production helper as TrainingProvider, with the old load held in flight.
+  const pendingOldRecovery = ensureGuidedRecoveryCheckpointPersisted(
+    persistence,
+    runtimeId,
+    "two",
+    { marker: "old-attempt" },
+  );
+  await readStarted;
+
+  const nextAttempt = createTrainingSession(
+    twoStepScenario,
+    twoStepScenario.id,
+    oldAttempt.startedAt + 1000,
+    key.subject,
+  );
+  let beganNewAttempt = false;
+  await restartAfterRuntimeCleanup(persistence, null, [recoveryId], async () => {
+    beganNewAttempt = true;
+    assert.equal(await persistence.saveSession(nextAttempt), null);
+  });
+
+  const afterCleanup = await server.loadSession(key);
+  assert.equal(beganNewAttempt, true);
+  assert.equal(afterCleanup?.revision, 2);
+  assert.equal(afterCleanup?.value.startedAt, nextAttempt.startedAt);
+  assert.equal(afterCleanup?.value.activeStepId, "one");
+  assert.deepEqual(afterCleanup?.value.statuses, nextAttempt.statuses);
+  assert.equal(afterCleanup?.value.finishedAt, null);
+  assert.equal(await server.loadRuntimeSnapshot(key, recoveryId), null);
+
+  if (!releaseOldRead) throw new Error("The old recovery read was not held");
+  releaseOldRead();
+  await pendingOldRecovery;
+
+  const persisted = await server.loadSession(key);
+  assert.equal(persisted?.revision, 2);
+  assert.equal(persisted?.value.startedAt, nextAttempt.startedAt);
+  assert.equal(persisted?.value.activeStepId, "one");
+  assert.deepEqual(persisted?.value.statuses, nextAttempt.statuses);
+  assert.equal(persisted?.value.finishedAt, null);
+  assert.equal(
+    await server.loadRuntimeSnapshot(key, recoveryId),
+    null,
+    "a stale recovery load must not save an old checkpoint after restart cleanup",
+  );
 });

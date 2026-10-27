@@ -268,6 +268,62 @@ export class TrainingStatePersistence {
   }
 }
 
+const GUIDED_RECOVERY_CHECKPOINT_VERSION = 1 as const;
+
+interface GuidedRecoveryCheckpoint {
+  version: typeof GUIDED_RECOVERY_CHECKPOINT_VERSION;
+  stepId: string;
+  snapshot: unknown;
+}
+
+export function guidedRecoveryCheckpointRuntimeId(runtimeId: string): string {
+  return `${runtimeId}::guided-recovery-checkpoint`;
+}
+
+export function parseGuidedRecoveryCheckpoint(value: unknown): GuidedRecoveryCheckpoint | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const candidate = value as Partial<GuidedRecoveryCheckpoint>;
+  if (
+    candidate.version !== GUIDED_RECOVERY_CHECKPOINT_VERSION ||
+    typeof candidate.stepId !== "string" ||
+    !Object.prototype.hasOwnProperty.call(candidate, "snapshot")
+  ) {
+    return null;
+  }
+  return {
+    version: GUIDED_RECOVERY_CHECKPOINT_VERSION,
+    stepId: candidate.stepId,
+    snapshot: candidate.snapshot,
+  };
+}
+
+/**
+ * Exact Guided recovery write path shared with the TrainingProvider callback.
+ * This first extraction preserves the existing load-then-save ordering, including
+ * the current same-step no-op and best-effort error handling.
+ */
+export async function ensureGuidedRecoveryCheckpointPersisted(
+  persistence: TrainingStatePersistence,
+  runtimeId: string,
+  stepId: string,
+  snapshot: unknown,
+): Promise<void> {
+  const checkpointId = guidedRecoveryCheckpointRuntimeId(runtimeId);
+  try {
+    const existing = parseGuidedRecoveryCheckpoint(
+      await persistence.loadRuntimeSnapshot(checkpointId),
+    );
+    if (existing?.stepId === stepId) return;
+    await persistence.saveRuntimeSnapshot(checkpointId, {
+      version: GUIDED_RECOVERY_CHECKPOINT_VERSION,
+      stepId,
+      snapshot,
+    } satisfies GuidedRecoveryCheckpoint);
+  } catch {
+    // The active training remains usable; recovery UI is only offered when its checkpoint works.
+  }
+}
+
 /**
  * A new attempt must not begin while old Guided checkpoints are still being
  * removed. Reset traverses distinct runtime IDs sequentially, so a later

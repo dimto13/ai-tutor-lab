@@ -75,18 +75,17 @@ import {
   shouldRecommendGuidedAfterChallenge,
 } from "./challengeAttemptHistory";
 import { GuidedNavigationCoordinator } from "./guidedNavigationCoordinator";
-import { TrainingStatePersistence, restartAfterRuntimeCleanup } from "./trainingStatePersistence";
+import {
+  TrainingStatePersistence,
+  ensureGuidedRecoveryCheckpointPersisted,
+  guidedRecoveryCheckpointRuntimeId,
+  parseGuidedRecoveryCheckpoint,
+  restartAfterRuntimeCleanup,
+} from "./trainingStatePersistence";
 
 const CHALLENGE_TIMEOUT_MESSAGE =
   "Zeit abgelaufen. Diese Challenge ist beendet und muss neu gestartet werden.";
-const GUIDED_RECOVERY_CHECKPOINT_VERSION = 1 as const;
 const validatorRegistry = createDefaultValidatorRegistry();
-
-interface GuidedRecoveryCheckpoint {
-  version: typeof GUIDED_RECOVERY_CHECKPOINT_VERSION;
-  stepId: string;
-  snapshot: unknown;
-}
 
 interface ActiveGuidedRecovery {
   stepId: string;
@@ -113,27 +112,6 @@ function createPersistence(
     stateKey(scenario, subject),
     scenario,
   );
-}
-
-function guidedRecoveryCheckpointRuntimeId(runtimeId: string): string {
-  return `${runtimeId}::guided-recovery-checkpoint`;
-}
-
-function parseGuidedRecoveryCheckpoint(value: unknown): GuidedRecoveryCheckpoint | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const candidate = value as Partial<GuidedRecoveryCheckpoint>;
-  if (
-    candidate.version !== GUIDED_RECOVERY_CHECKPOINT_VERSION ||
-    typeof candidate.stepId !== "string" ||
-    !Object.prototype.hasOwnProperty.call(candidate, "snapshot")
-  ) {
-    return null;
-  }
-  return {
-    version: GUIDED_RECOVERY_CHECKPOINT_VERSION,
-    stepId: candidate.stepId,
-    snapshot: candidate.snapshot,
-  };
 }
 
 function progressPercent(scenario: Scenario, progress: TrainingSession): number {
@@ -485,20 +463,7 @@ export function TrainingProvider({
       const step = scenario.steps.find((candidate) => candidate.id === stepId);
       if (!step?.recovery) return;
 
-      const checkpointId = guidedRecoveryCheckpointRuntimeId(runtimeId);
-      try {
-        const existing = parseGuidedRecoveryCheckpoint(
-          await persistence.loadRuntimeSnapshot(checkpointId),
-        );
-        if (existing?.stepId === stepId) return;
-        await persistence.saveRuntimeSnapshot(checkpointId, {
-          version: GUIDED_RECOVERY_CHECKPOINT_VERSION,
-          stepId,
-          snapshot,
-        } satisfies GuidedRecoveryCheckpoint);
-      } catch {
-        // The active training remains usable; recovery UI is only offered when its checkpoint works.
-      }
+      await ensureGuidedRecoveryCheckpointPersisted(persistence, runtimeId, stepId, snapshot);
     },
     [mode, persistence, scenario, scenarioRuntimes],
   );
