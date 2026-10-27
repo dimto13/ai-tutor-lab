@@ -11,5 +11,8 @@ export const tutorRelay = defineFunction({
     // configuration change; no application or provider contract needs to change for that rollback.
     TUTOR_RELAY_PRIMARY_MODEL: "gemma4:e4b@local",
     TUTOR_RELAY_FALLBACK_MODEL: "",
+    // The selected local model spent the 500-token budget on hidden reasoning unless reasoning was
+    // disabled. The exact setting below is covered by the real 40-case quality gate in #575.
+    TUTOR_RELAY_REASONING_EFFORT: "none",
   },
 });

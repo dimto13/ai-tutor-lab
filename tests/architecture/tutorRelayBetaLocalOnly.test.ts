@@ -12,4 +12,5 @@ test("the closed-beta tutor relay is configured for one local-only model attempt
 
   assert.match(source, /TUTOR_RELAY_PRIMARY_MODEL:\s*["']gemma4:e4b@local["']/);
   assert.match(source, /TUTOR_RELAY_FALLBACK_MODEL:\s*["']["']/);
+  assert.match(source, /TUTOR_RELAY_REASONING_EFFORT:\s*["']none["']/);
 });

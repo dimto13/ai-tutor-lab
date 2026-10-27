@@ -314,10 +314,12 @@ bestmögliches Ergebnis `SCREEN_COMPLETE_NOT_RELEASE_ACCEPTANCE` ist keine Model
 nachfolgender unveränderter 40-Fall-Lauf eines Finalisten darf die automatischen Schwellen prüfen.
 Zur isolierten Prüfung der nachgewiesenen 500-Token-Leerantworten darf ein Screen zusätzlich exakt
 `--reasoning-effort none` oder `--reasoning-effort low` setzen. Dieser Parameter kennzeichnet das
-Ergebnis und ändert weder die Produktionskonfiguration noch das Output-Limit; höhere
+Ergebnis und ändert durch den Runner weder die Produktionskonfiguration noch das Output-Limit; höhere
 Reasoning-Werte verweigert der Runner. Ein nach dem Screen ausgewählter Finalist läuft mit
 `--finalist` über alle 40 Fälle einschließlich Held-out; nur in diesem expliziten Modus darf dieselbe
-Reasoning-Konfiguration auch in der vollständigen Matrix verwendet werden.
+Reasoning-Konfiguration auch in der vollständigen Matrix verwendet werden. Für den ausgewählten
+Beta-Finalisten `gemma4:e4b@local` ist der so geprüfte Wert `none` separat in der Relay-Ressource
+festgeschrieben; eine Änderung daran erfordert erneut die reale Qualitätsmatrix.
 Der Runner erzwingt in allen Modi eine separate CLI- und Umgebungsfreigabe, maximal **eine**
 sequenzielle Anfrage je Fall ohne Retry
 und erstellt lokale Evidenzdateien außerhalb des Repositories mit Dateimodus 0600. Öffentlich
