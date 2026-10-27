@@ -183,15 +183,13 @@ export class GuidedNavigationCoordinator {
   }
 
   async reset(stepIds: readonly string[]): Promise<void> {
-    await this.deleteReplayState().catch(() => undefined);
+    // Restart must fail closed if any old checkpoint cannot be removed.
+    // Missing checkpoints are already idempotent at the persistence boundary.
+    await this.deleteReplayState();
     for (const runtime of this.runtimes) {
-      await this.persistence
-        .deleteRuntimeSnapshot(returnCheckpointRuntimeId(runtime.id))
-        .catch(() => undefined);
+      await this.persistence.deleteRuntimeSnapshot(returnCheckpointRuntimeId(runtime.id));
       for (const stepId of stepIds) {
-        await this.persistence
-          .deleteRuntimeSnapshot(stepCheckpointRuntimeId(runtime.id, stepId))
-          .catch(() => undefined);
+        await this.persistence.deleteRuntimeSnapshot(stepCheckpointRuntimeId(runtime.id, stepId));
       }
     }
   }
