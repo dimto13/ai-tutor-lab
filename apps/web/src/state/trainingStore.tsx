@@ -75,7 +75,7 @@ import {
   shouldRecommendGuidedAfterChallenge,
 } from "./challengeAttemptHistory";
 import { GuidedNavigationCoordinator } from "./guidedNavigationCoordinator";
-import { TrainingStatePersistence } from "./trainingStatePersistence";
+import { TrainingStatePersistence, restartAfterRuntimeCleanup } from "./trainingStatePersistence";
 
 const CHALLENGE_TIMEOUT_MESSAGE =
   "Zeit abgelaufen. Diese Challenge ist beendet und muss neu gestartet werden.";
@@ -333,6 +333,7 @@ export function TrainingProvider({
   currentPersistenceRef.current = persistence;
   const guidedReplayStepIdRef = useRef<string | null>(guidedReplayStepId);
   const guidedNavigationBusyRef = useRef(false);
+  const restartPendingRef = useRef(false);
   progressRef.current = progress;
   guidedReplayStepIdRef.current = guidedReplayStepId;
 
@@ -366,7 +367,11 @@ export function TrainingProvider({
 
   const persistRuntimeSnapshot = useCallback(
     (runtimeId: string, snapshot: unknown) => {
-      if (!persistence || !scenarioRuntimes.some((runtime) => runtime.id === runtimeId)) return;
+      if (
+        restartPendingRef.current ||
+        !persistence ||
+        !scenarioRuntimes.some((runtime) => runtime.id === runtimeId)
+      ) return;
       void persistence.saveRuntimeSnapshot(runtimeId, snapshot).catch(() => {
         // Progress remains usable when a runtime snapshot cannot be serialized or stored.
       });
@@ -447,7 +452,12 @@ export function TrainingProvider({
   );
 
   const ensureGuidedNavigationCheckpoints = useCallback(async () => {
-    if (mode !== "guided" || !guidedNavigationCoordinator || guidedReplayStepIdRef.current) return;
+    if (
+      restartPendingRef.current ||
+      mode !== "guided" ||
+      !guidedNavigationCoordinator ||
+      guidedReplayStepIdRef.current
+    ) return;
     const stepId = progressRef.current.activeStepId;
     if (!stepId) return;
     try {
@@ -459,7 +469,12 @@ export function TrainingProvider({
 
   const ensureGuidedRecoveryCheckpoint = useCallback(
     async (runtimeId: string, snapshot: unknown) => {
-      if (mode !== "guided" || !persistence || guidedReplayStepIdRef.current) return;
+      if (
+        restartPendingRef.current ||
+        mode !== "guided" ||
+        !persistence ||
+        guidedReplayStepIdRef.current
+      ) return;
       if (!scenarioRuntimes.some((runtime) => runtime.id === runtimeId)) return;
 
       const stepId = progressRef.current.activeStepId;
@@ -993,6 +1008,7 @@ export function TrainingProvider({
     if (scenarioRuntimes.length === 0) return;
 
     const handleEvent = async (event: TrainingEvent) => {
+      if (restartPendingRef.current) return;
       const payload = eventPayload(event);
       const replayStepAtStart = guidedReplayStepIdRef.current;
       if (!replayStepAtStart) {
@@ -1218,7 +1234,7 @@ export function TrainingProvider({
         setCompletionSaveRetryToken((current) => current + 1);
       },
       revealHelp: () => {
-        if (mode !== "guided" || visibleHelpLevel >= 3) return;
+        if (restartPendingRef.current || mode !== "guided" || visibleHelpLevel >= 3) return;
         const replayStepId = guidedReplayStepIdRef.current;
         const stepId = replayStepId ?? progressRef.current.activeStepId;
         if (!stepId) return;
@@ -1230,7 +1246,7 @@ export function TrainingProvider({
       },
       resetHelp: () => setVisibleHelpLevel(0),
       completeExplanationStep: () => {
-        if (mode !== "guided") return;
+        if (restartPendingRef.current || mode !== "guided") return;
         const replayStepId = guidedReplayStepIdRef.current;
         const stepId = replayStepId ?? progressRef.current.activeStepId;
         if (!stepId) return;
@@ -1243,7 +1259,7 @@ export function TrainingProvider({
         completeStep(step.id, step.successMessage);
       },
       skipOptionalSteps: () => {
-        if (mode !== "guided" || guidedReplayStepIdRef.current) return;
+        if (restartPendingRef.current || mode !== "guided" || guidedReplayStepIdRef.current) return;
         const current = progressRef.current;
         const step = scenario.steps.find((candidate) => candidate.id === current.activeStepId);
         if (!step?.optional) return;
@@ -1256,26 +1272,50 @@ export function TrainingProvider({
         });
       },
       restart: () => {
-        guidedReplayStepIdRef.current = null;
-        setGuidedReplayStepId(null);
-        if (guidedNavigationCoordinator) {
-          void guidedNavigationCoordinator.reset(scenario.steps.map((step) => step.id));
-        }
-        for (const runtime of scenarioRuntimes) {
-          if (persistence) {
-            void persistence.deleteRuntimeSnapshot(runtime.id).catch(() => undefined);
-            void persistence
-              .deleteRuntimeSnapshot(guidedRecoveryCheckpointRuntimeId(runtime.id))
-              .catch(() => undefined);
-          }
-          runtime.reset?.();
-        }
-        setProgress(newSession(scenario, subject));
-        setVisibleHelpLevel(0);
-        setFeedback(null);
-        setStateRecovery(null);
+        if (restartPendingRef.current || guidedNavigationBusyRef.current) return;
+        restartPendingRef.current = true;
+        guidedNavigationBusyRef.current = true;
+        setGuidedNavigationPending(true);
+        const generation = hydrationGenerationRef.current;
+        const isCurrent = () =>
+          hydrationGenerationRef.current === generation &&
+          currentPersistenceRef.current === persistence;
+        void restartAfterRuntimeCleanup(
+          persistence,
+          guidedNavigationCoordinator
+            ? () => guidedNavigationCoordinator.reset(scenario.steps.map((step) => step.id))
+            : null,
+          scenarioRuntimes.flatMap((runtime) => [
+            runtime.id,
+            guidedRecoveryCheckpointRuntimeId(runtime.id),
+          ]),
+          () => {
+            if (!isCurrent()) return;
+            for (const runtime of scenarioRuntimes) runtime.reset?.();
+            guidedReplayStepIdRef.current = null;
+            setGuidedReplayStepId(null);
+            setProgress(newSession(scenario, subject));
+            setVisibleHelpLevel(0);
+            setFeedback(null);
+            setStateRecovery(null);
+          },
+        )
+          .catch(() => {
+            if (!isCurrent()) return;
+            setFeedback({
+              kind: "error",
+              message:
+                "Der Neustart konnte nicht abgeschlossen werden. Dein bisheriger Lernfortschritt bleibt erhalten. Versuche es erneut.",
+            });
+          })
+          .finally(() => {
+            restartPendingRef.current = false;
+            guidedNavigationBusyRef.current = false;
+            if (isCurrent()) setGuidedNavigationPending(false);
+          });
       },
       registerMistake: (message: string) => {
+        if (restartPendingRef.current) return;
         if (!guidedReplayStepIdRef.current) {
           setProgress((current) => recordMistake(current));
         }

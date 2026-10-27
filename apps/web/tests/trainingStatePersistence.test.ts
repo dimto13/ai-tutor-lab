@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { RuntimeAdapter } from "@ai-train-lab/runtime-core";
 import {
   TrainingStateUnavailableError,
   createTrainingSession,
@@ -13,7 +14,11 @@ import type {
 } from "@ai-train-lab/training-engine";
 import { LocalStorageTrainingStateRepository } from "../src/state/localStorageTrainingStateRepository.ts";
 import type { StorageLike } from "../src/state/localStorageTrainingStateRepository.ts";
-import { TrainingStatePersistence } from "../src/state/trainingStatePersistence.ts";
+import { GuidedNavigationCoordinator } from "../src/state/guidedNavigationCoordinator.ts";
+import {
+  TrainingStatePersistence,
+  restartAfterRuntimeCleanup,
+} from "../src/state/trainingStatePersistence.ts";
 
 class MemoryStorage implements StorageLike {
   readonly values = new Map<string, string>();
@@ -457,4 +462,102 @@ test("a concurrent session conflict retains the authoritative step and attempt (
   assert.equal(stored?.value.activeStepId, "two");
   assert.equal(stored?.value.statuses["one"], "COMPLETED");
   assert.equal(stored?.value.startedAt, initial.startedAt);
+});
+
+// #606: GuidedNavigationCoordinator.reset traverses different checkpoint IDs in
+// sequence. If a restart publishes the new attempt before that cleanup finishes,
+// an old step-one delete can hold the reset while the new step-two checkpoint is
+// written, then the resumed reset can delete the new checkpoint. Exercise the
+// real coordinator and the production restart barrier, not a mocked reset.
+test("Guided restart waits for cross-key cleanup before starting a new attempt (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const twoStepScenario: Scenario = {
+    ...scenario,
+    steps: [...scenario.steps, { ...scenario.steps[0], id: "two", title: "Two" }],
+  };
+  const runtimeId = "artifact-preview";
+  const firstCheckpointId = `${runtimeId}::guided-step-checkpoint::one`;
+  const secondCheckpointId = `${runtimeId}::guided-step-checkpoint::two`;
+  let signalFirstDelete: (() => void) | undefined;
+  let releaseFirstDelete: (() => void) | undefined;
+  const firstDeleteStarted = new Promise<void>((resolve) => {
+    signalFirstDelete = resolve;
+  });
+  const delayedRepository: TrainingStateRepository = {
+    loadSession: (stateKey) => server.loadSession(stateKey),
+    saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
+    loadRuntimeSnapshot: (stateKey, id) => server.loadRuntimeSnapshot(stateKey, id),
+    saveRuntimeSnapshot: (stateKey, id, snapshot, options) =>
+      server.saveRuntimeSnapshot(stateKey, id, snapshot, options),
+    deleteRuntimeSnapshot: async (stateKey, id, options) => {
+      if (id === firstCheckpointId) {
+        await new Promise<void>((resolve) => {
+          releaseFirstDelete = resolve;
+          signalFirstDelete?.();
+        });
+      }
+      return server.deleteRuntimeSnapshot(stateKey, id, options);
+    },
+  };
+  const persistence = new TrainingStatePersistence(delayedRepository, key, twoStepScenario);
+  const runtimeState = { marker: "old-attempt" };
+  const runtime = {
+    id: runtimeId,
+    async snapshot() {
+      return { marker: runtimeState.marker };
+    },
+    async restore() {
+      return;
+    },
+  } as unknown as RuntimeAdapter;
+  const navigation = new GuidedNavigationCoordinator(persistence, [runtime]);
+
+  const original = (await persistence.loadSession()).session;
+  const oldAttempt = recordLastAction(original, "old-attempt");
+  assert.equal(await persistence.saveSession(oldAttempt), null);
+  await navigation.ensureStepEntryCheckpoints("one");
+  assert.notEqual(await server.loadRuntimeSnapshot(key, firstCheckpointId), null);
+  assert.equal(await server.loadRuntimeSnapshot(key, secondCheckpointId), null);
+
+  const newAttempt = createTrainingSession(
+    twoStepScenario,
+    twoStepScenario.id,
+    oldAttempt.startedAt + 1000,
+    key.subject,
+  );
+  const progressed = completeTrainingStep(newAttempt, twoStepScenario, "one");
+  let beganNewAttempt = false;
+  const restart = restartAfterRuntimeCleanup(
+    persistence,
+    () => navigation.reset(["one", "two"]),
+    [runtimeId],
+    async () => {
+      beganNewAttempt = true;
+      assert.equal(await persistence.saveSession(progressed), null);
+      runtimeState.marker = "new-attempt-step-two";
+      await navigation.ensureStepEntryCheckpoints("two");
+    },
+  );
+  await firstDeleteStarted;
+  assert.equal(beganNewAttempt, false, "new attempt must wait for the old step-one delete");
+  const heldSession = await server.loadSession(key);
+  assert.equal(heldSession?.revision, 1);
+  assert.equal(heldSession?.value.startedAt, oldAttempt.startedAt);
+  assert.equal(await server.loadRuntimeSnapshot(key, secondCheckpointId), null);
+  if (!releaseFirstDelete) throw new Error("Old checkpoint deletion was not held");
+  releaseFirstDelete();
+  await restart;
+
+  const stored = await server.loadSession(key);
+  assert.equal(stored?.revision, 2);
+  assert.equal(stored?.value.startedAt, newAttempt.startedAt);
+  assert.equal(stored?.value.activeStepId, "two");
+  assert.equal(stored?.value.statuses["one"], "COMPLETED");
+  assert.equal(stored?.value.finishedAt, null);
+  assert.equal(await server.loadRuntimeSnapshot(key, firstCheckpointId), null);
+  assert.deepEqual((await server.loadRuntimeSnapshot(key, secondCheckpointId))?.value, {
+    version: 1,
+    stepId: "two",
+    snapshot: { marker: "new-attempt-step-two" },
+  });
 });

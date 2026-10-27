@@ -267,3 +267,23 @@ export class TrainingStatePersistence {
     this.runtimesRequiringRestore.delete(runtimeId);
   }
 }
+
+/**
+ * A new attempt must not begin while old Guided checkpoints are still being
+ * removed. Reset traverses distinct runtime IDs sequentially, so a later
+ * delete could otherwise erase a checkpoint written by the new attempt.
+ */
+export async function restartAfterRuntimeCleanup(
+  persistence: TrainingStatePersistence | null,
+  resetGuidedNavigation: (() => Promise<void>) | null,
+  runtimeSnapshotIds: readonly string[],
+  beginNewAttempt: () => void | Promise<void>,
+): Promise<void> {
+  if (persistence) {
+    if (resetGuidedNavigation) await resetGuidedNavigation();
+    for (const runtimeId of runtimeSnapshotIds) {
+      await persistence.deleteRuntimeSnapshot(runtimeId);
+    }
+  }
+  await beginNewAttempt();
+}
