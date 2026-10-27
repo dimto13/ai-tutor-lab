@@ -830,11 +830,18 @@ test("a delayed old Guided recovery read must not recreate a checkpoint after re
   assert.equal(await persistence.saveSession(oldAttempt), null);
 
   // Invoke the same production helper as TrainingProvider, with the old load held in flight.
+  let currentAttempt = oldAttempt;
+  let restartGeneration = 0;
+  const originalGeneration = restartGeneration;
   const pendingOldRecovery = ensureGuidedRecoveryCheckpointPersisted(
     persistence,
     runtimeId,
     "two",
     { marker: "old-attempt" },
+    () =>
+      restartGeneration === originalGeneration &&
+      currentAttempt.startedAt === oldAttempt.startedAt &&
+      currentAttempt.activeStepId === "two",
   );
   await readStarted;
 
@@ -845,8 +852,10 @@ test("a delayed old Guided recovery read must not recreate a checkpoint after re
     key.subject,
   );
   let beganNewAttempt = false;
+  restartGeneration += 1;
   await restartAfterRuntimeCleanup(persistence, null, [recoveryId], async () => {
     beganNewAttempt = true;
+    currentAttempt = nextAttempt;
     assert.equal(await persistence.saveSession(nextAttempt), null);
   });
 
@@ -874,4 +883,43 @@ test("a delayed old Guided recovery read must not recreate a checkpoint after re
     null,
     "a stale recovery load must not save an old checkpoint after restart cleanup",
   );
+});
+
+test("Guided recovery helper retains a valid same-attempt checkpoint (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const persistence = coordinator(server);
+  const runtimeId = "artifact-preview";
+  const recoveryId = guidedRecoveryCheckpointRuntimeId(runtimeId);
+
+  await ensureGuidedRecoveryCheckpointPersisted(
+    persistence,
+    runtimeId,
+    "one",
+    { marker: "initial" },
+    () => true,
+  );
+  const original = await server.loadRuntimeSnapshot(key, recoveryId);
+  assert.deepEqual(original?.value, {
+    version: 1,
+    stepId: "one",
+    snapshot: { marker: "initial" },
+  });
+
+  await ensureGuidedRecoveryCheckpointPersisted(
+    persistence,
+    runtimeId,
+    "one",
+    { marker: "later-event" },
+    () => true,
+  );
+  assert.deepEqual(await server.loadRuntimeSnapshot(key, recoveryId), original);
+
+  await ensureGuidedRecoveryCheckpointPersisted(
+    persistence,
+    runtimeId,
+    "two",
+    { marker: "obsolete-attempt" },
+    () => false,
+  );
+  assert.deepEqual(await server.loadRuntimeSnapshot(key, recoveryId), original);
 });

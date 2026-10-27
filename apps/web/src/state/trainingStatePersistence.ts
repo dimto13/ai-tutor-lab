@@ -307,12 +307,17 @@ export async function ensureGuidedRecoveryCheckpointPersisted(
   runtimeId: string,
   stepId: string,
   snapshot: unknown,
+  isCurrentAttempt: () => boolean,
 ): Promise<void> {
   const checkpointId = guidedRecoveryCheckpointRuntimeId(runtimeId);
   try {
     const existing = parseGuidedRecoveryCheckpoint(
       await persistence.loadRuntimeSnapshot(checkpointId),
     );
+    // A restart may have completed while the old recovery read was in flight.
+    // The subsequent save is queued synchronously, so a later cleanup delete
+    // remains ordered after it on this same checkpoint key.
+    if (!isCurrentAttempt()) return;
     if (existing?.stepId === stepId) return;
     await persistence.saveRuntimeSnapshot(checkpointId, {
       version: GUIDED_RECOVERY_CHECKPOINT_VERSION,

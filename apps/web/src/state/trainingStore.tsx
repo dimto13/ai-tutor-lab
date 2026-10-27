@@ -312,6 +312,7 @@ export function TrainingProvider({
   const guidedReplayStepIdRef = useRef<string | null>(guidedReplayStepId);
   const guidedNavigationBusyRef = useRef(false);
   const restartPendingRef = useRef(false);
+  const restartGenerationRef = useRef(0);
   progressRef.current = progress;
   guidedReplayStepIdRef.current = guidedReplayStepId;
 
@@ -463,7 +464,21 @@ export function TrainingProvider({
       const step = scenario.steps.find((candidate) => candidate.id === stepId);
       if (!step?.recovery) return;
 
-      await ensureGuidedRecoveryCheckpointPersisted(persistence, runtimeId, stepId, snapshot);
+      const attemptStartedAt = progressRef.current.startedAt;
+      const restartGeneration = restartGenerationRef.current;
+      await ensureGuidedRecoveryCheckpointPersisted(
+        persistence,
+        runtimeId,
+        stepId,
+        snapshot,
+        () =>
+          !restartPendingRef.current &&
+          restartGenerationRef.current === restartGeneration &&
+          currentPersistenceRef.current === persistence &&
+          progressRef.current.startedAt === attemptStartedAt &&
+          progressRef.current.activeStepId === stepId &&
+          !guidedReplayStepIdRef.current,
+      );
     },
     [mode, persistence, scenario, scenarioRuntimes],
   );
@@ -1241,6 +1256,7 @@ export function TrainingProvider({
       },
       restart: () => {
         if (restartPendingRef.current || guidedNavigationBusyRef.current) return;
+        restartGenerationRef.current += 1;
         restartPendingRef.current = true;
         guidedNavigationBusyRef.current = true;
         setGuidedNavigationPending(true);
