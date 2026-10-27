@@ -349,7 +349,6 @@ test("a failed authoritative write for a finished training reaches the caller", 
   assert.equal((await persistence.loadSession()).session.finishedAt, null);
 });
 
-
 // #606 / 27-Oct Cloud differential: restart does not await runtime cleanup.
 // Hold the old delete while the new attempt and its runtime mutation are queued.
 // The coordinator must serialize the later snapshot write behind the delete,
