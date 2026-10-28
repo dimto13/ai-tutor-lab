@@ -63,3 +63,8 @@ test("failed, incomplete, wrong-scope or malformed server reads cannot satisfy a
   ])
     assert.throws(() => completedActivityFromResponse(value, scenario));
 });
+
+test("a stale server completion cannot stand in for the learner actions just observed", () => {
+  assert.throws(() => completedActivityFromResponse(response(), scenario, 5001));
+  assert.equal(completedActivityFromResponse(response(), scenario, 5000).finishedAt, 5000);
+});

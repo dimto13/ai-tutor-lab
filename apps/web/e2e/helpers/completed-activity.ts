@@ -16,6 +16,7 @@ function record(value: unknown): Record<string, unknown> | null {
 export function completedActivityFromResponse(
   response: unknown,
   scenarioId: string,
+  completedNotBefore = 0,
 ): CompletedActivity {
   const envelope = record(response);
   if (Array.isArray(envelope?.["errors"]) && envelope["errors"].length > 0)
@@ -48,6 +49,7 @@ export function completedActivityFromResponse(
     !Number.isFinite(finishedAt) ||
     finishedAt <= 0 ||
     finishedAt < startedAt ||
+    finishedAt < completedNotBefore ||
     typeof revision !== "number" ||
     !Number.isSafeInteger(revision) ||
     revision < 1 ||

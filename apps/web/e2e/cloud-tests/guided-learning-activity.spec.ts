@@ -110,7 +110,10 @@ async function finishGuidedSteps(page: Page): Promise<number> {
 }
 
 /** Observe the application's own authenticated read; never issue a separate GraphQL request. */
-async function reloadCompletion(page: Page): Promise<CompletedActivity> {
+async function reloadCompletion(
+  page: Page,
+  completedNotBefore: number,
+): Promise<CompletedActivity> {
   const loaded = page.waitForResponse((response) => {
     try {
       const body = response.request().postDataJSON() as {
@@ -129,7 +132,11 @@ async function reloadCompletion(page: Page): Promise<CompletedActivity> {
   await page.reload({ waitUntil: "domcontentloaded" });
   const response = await loaded;
   expect(response.ok(), "the UI completion read must succeed").toBe(true);
-  const activity = completedActivityFromResponse(await response.json(), SCENARIO_ID);
+  const activity = completedActivityFromResponse(
+    await response.json(),
+    SCENARIO_ID,
+    completedNotBefore,
+  );
   await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
   return activity;
 }
@@ -162,8 +169,9 @@ test("completed Guided training appears once in learning activity and survives a
   test.setTimeout(180_000);
 
   await signIn(page, credentials("CLOUD_TEST"));
+  const observedAttemptAt = Date.now();
   let awardedPoints = await completeGuidedTraining(page);
-  let completed = await reloadCompletion(page);
+  let completed = await reloadCompletion(page, observedAttemptAt);
   // Old attempts intentionally keep an unknown duration (#582). Complete that resumed attempt
   // once, then explicitly start one new measured attempt through the real product UI.
   if (completed.activeMs === null) {
@@ -173,11 +181,12 @@ test("completed Guided training appears once in learning activity and survives a
       .filter({ hasText: /^Dauer$/ })
       .locator("xpath=following-sibling::dd[1]");
     await expect(duration).toHaveText("nicht erfasst");
+    const freshAttemptAt = Date.now();
     await page.getByRole("button", { name: "Training erneut starten" }).click();
     await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toHaveCount(0);
     await expect(page.locator("#guided-current-step-title")).toContainText(guidedSteps[0]!.title);
     awardedPoints = await finishGuidedSteps(page);
-    completed = await reloadCompletion(page);
+    completed = await reloadCompletion(page, freshAttemptAt);
     expect(completed.startedAt).toBeGreaterThan(legacy.startedAt);
   }
   expect(completed.activeMs, "the measured attempt must have active learning time").not.toBeNull();
