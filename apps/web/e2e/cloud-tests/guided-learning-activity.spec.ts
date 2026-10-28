@@ -88,6 +88,7 @@ async function completeGuidedTraining(page: Page): Promise<number> {
   if (await completed.isVisible()) {
     await page.getByRole("button", { name: "Training erneut starten" }).click();
     await expect(completed).toHaveCount(0);
+    await expect(currentStep).toContainText(guidedSteps[0]!.title);
   }
 
   return finishGuidedSteps(page);
@@ -202,5 +203,6 @@ test("completed Guided training appears once in learning activity and survives a
 
   await page.goto("/");
   await expectPersistedActivity(page, completed, duration);
+  // The same exact attempt and duration must survive another full application reload.
   await expectPersistedActivity(page, completed, duration);
 });
