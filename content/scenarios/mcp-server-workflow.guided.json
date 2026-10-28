@@ -7,7 +7,13 @@
   "description": "Erlebe den Kontrast ohne und mit Fachsystem-Anbindung, prüfe Werkzeugrechte und den sichtbaren Datenfluss und erkenne, warum eine formal korrekte Werkzeugantwort trotzdem unvollständig sein kann.",
   "audience": {
     "personaId": "non-programmer",
-    "glossaryConcepts": ["ai.agent", "copilot.mcp", "github.copilot", "artifact.preview"]
+    "glossaryConcepts": [
+      "ai.agent",
+      "copilot.mcp",
+      "protocol.json_rpc",
+      "github.copilot",
+      "artifact.preview"
+    ]
   },
   "environment": {
     "productId": "vscode",

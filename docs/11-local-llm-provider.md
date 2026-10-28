@@ -1,5 +1,43 @@
 # Lokaler LLM-Provider (AITP-54)
 
+## Aktuelle Tutor-Route ab Owner-Auftrag #611 (28.10.2026)
+
+Die neue explizite Owner-Vorgabe ersetzt die frühere lokale Beta-Modellentscheidung aus #486.
+Der vorbereitete Tutor nutzt `gemma4:31b` **ohne** `@local` über den NAS-Rotator:
+Tutor → SSR/Relay → SSM/RMI-Transport → SSH/NAS `ollama-rotator` → Ollama Cloud.
+RMI bleibt Transportstation; die Inferenz benötigt dort keine lokale GPU.
+`TUTOR_RELAY_FALLBACK_MODEL` bleibt leer, `TUTOR_RELAY_REASONING_EFFORT=none`.
+Der Release-Zeiger `deploy` wird weiterhin ausschließlich vom Owner verschoben.
+Die unten beschriebenen lokalen Abnahmen bleiben Entwicklungs-/historische Evidence und
+belegen nicht die neue Cloud-Route.
+
+Ollama Cloud erzwingt derzeit kein Structured-Output-Schema
+([Anbieterdokumentation](https://docs.ollama.com/capabilities/structured-outputs)).
+Der vorhandene Relay-Adapter entfernt ausschließlich einen vollständigen äußeren JSON-Codeblock;
+die strikte Schema-, Intent-, UI-Referenz- und Sicherheitsprüfung in der Anwendung bleibt bestehen.
+Ungültige Antworten führen zu Rückfrage/Fallback, nie zu ungeprüften Aktionen.
+
+Der kontrollierte Vergleich über denselben NAS-Endpunkt prüfte zunächst acht vorhandene Fälle
+je Kandidat: Gemma 31B 8/8 akzeptiert, GPT-OSS 120B 7/8, Nemotron Ultra 5/8.
+Die erste vollständige Gemma-Cloud-Matrix ergab 39/40 rohe und akzeptierte Intents (97,5 %),
+40/40 Schemas, null kritische und null Routefehler; größte gemessene direkte Inferenzlatenz
+1,712 s. Dies ist Kandidaten-Evidence auf dem damaligen Arbeitsstand, keine universelle
+Modellrangliste und keine authentifizierte Release-Abnahme. Frische Commit-Evidence steht in #611/#575.
+
+```sh
+node scripts/verify-tutor-relay-node.mjs --scenario cloud
+node scripts/verify-tutor-relay-node.mjs --scenario cloud --health
+TUTOR_QUALITY_REAL_OPT_IN=1 LLM_MODEL=gemma4:31b \
+  LLM_BASE_URL=http://192.168.178.81:11435/v1 \
+  node --experimental-strip-types scripts/verify-tutor-quality-live.ts \
+  --run-real-model --allow-cloud-rotator --finalist --reasoning-effort none
+```
+
+Erwartet: `x-tutor-relay-model: gemma4:31b`, ein nichtlokaler `x-ollama-account`,
+keine `local:`-Route und keine zweite Modellroute. Der NAS setzt bei Cloud-Antworten
+aktuell keinen `x-ollama-route`; der Cloud-Account und das tatsächliche Antwortmodell
+werden deshalb zusammen geprüft. Health und technische Logs enthalten keine Prompts.
+
 ## Ziel
 
 Die Tutor-LLM-Schicht ist providerneutral. Lokal wird ausschließlich Ollama über dessen OpenAI-kompatible API verwendet. Cloud-Provider und AWS-Hosting sind nicht Bestandteil dieses Tickets.
@@ -101,7 +139,7 @@ aws ssm describe-instance-information --region us-east-1 \
 
 ## Produktiver Tutor-Pfad (B2/B5)
 
-Die Owner-Entscheidung vom 2026-09-13 in #99 legt den Transport über den `ollama-rotator` auf dem NAS fest. Die Owner-Entscheidung vom 2026-09-15 in #486 ändert für die **geschlossene Beta ausschließlich die Modellroute**: Tutor-Prompts dürfen nicht an Ollama Cloud gehen. Die produktive Relay-Lambda verwendet deshalb genau einen Versuch mit `gemma4:e4b@local`; ein zweiter Cloud- oder Fallback-Versuch ist deaktiviert.
+Historischer Beta-Vertrag bis #611: Die Owner-Entscheidung vom 2026-09-13 in #99 legt den Transport über den `ollama-rotator` auf dem NAS fest. Die Owner-Entscheidung vom 2026-09-15 in #486 ändert für die **geschlossene Beta ausschließlich die Modellroute**: Tutor-Prompts dürfen nicht an Ollama Cloud gehen. Die produktive Relay-Lambda verwendet deshalb genau einen Versuch mit `gemma4:e4b@local`; ein zweiter Cloud- oder Fallback-Versuch ist deaktiviert.
 
 ```text
 Browser
@@ -118,8 +156,8 @@ Browser
 ```
 
 - **Transport:** Die Lambda `tutor-relay` (`amplify/functions/tutor-relay/`) nimmt über ihre Function URL eine OpenAI-kompatible Chat-Anfrage an. Die Server Function spricht sie mit dem vorhandenen `OllamaProvider` an: `LLM_BASE_URL` ist die Function URL plus `/v1`, `LLM_API_KEY` ein aus dem Secret `TUTOR_RELAY_KEY` abgeleitetes Bearer-Token. Die Lambda-Rolle erhält `ssm:SendCommand` nur für diese Managed Instance und das Dokument `AWS-RunShellScript`, dazu `ssm:GetCommandInvocation`, `ssm:CancelCommand` und für den Health-Aufruf `ssm:DescribeInstanceInformation`. Das Muster stammt aus dem Amplify-Projekt `amplify-vite-react-template`.
-- **Befehl auf dem RMI-PC:** ein fester Befehl über `AWS-RunShellScript`. Die Anfrage steht darin nur verschlüsselt (AES-256-GCM, Schlüssel ebenfalls aus `TUTOR_RELAY_KEY` abgeleitet), in der SSM-Command-History also nur Chiffretext. Das Relay-Programm entschlüsselt sie, geht mit dem vorhandenen NAS-Zugang auf dem RMI-PC per SSH auf den NAS (`runuser -u <benutzer> -- ssh nas …`) und gibt die Anfrage per `stdin` an den Rotator-Container. Die Frage des Nutzers wird nie in einen Shell-Befehl eingesetzt. `<benutzer>` ist der Besitzer von `~/.config/trainlabs-tutor-relay/payload.key`.
-- **Beta-Modellroute:** `amplify/functions/tutor-relay/resource.ts` setzt `TUTOR_RELAY_PRIMARY_MODEL=gemma4:e4b@local` und `TUTOR_RELAY_FALLBACK_MODEL` leer. Damit enthält jede produktive Tutor-Anfrage genau einen `@local`-Versuch. Der Rotator reicht diesen an Ollama auf `11434` des RMI-PC durch. Die Provider-Schicht in TrainLabs bleibt unverändert und kennt keinen Beta-Sonderfall.
+- **Befehl auf dem RMI-PC:** ein fester Befehl über `AWS-RunShellScript`. Die Anfrage steht darin nur verschlüsselt (AES-256-GCM, Schlüssel ebenfalls aus `TUTOR_RELAY_KEY` abgeleitet), in der SSM-Command-History also nur Chiffretext. Das Relay-Programm entschlüsselt sie, geht mit dem vorhandenen NAS-Zugang auf dem RMI-PC per SSH über den explizit konfigurierten Alias `nas_192_168_178_81` auf den NAS (`runuser -u <benutzer> -- ssh nas_192_168_178_81 …`) und gibt die Anfrage per `stdin` an den Rotator-Container. Die Frage des Nutzers wird nie in einen Shell-Befehl eingesetzt. `<benutzer>` ist der Besitzer von `~/.config/trainlabs-tutor-relay/payload.key`.
+- **Beta-Modellroute:** `amplify/functions/tutor-relay/resource.ts` setzt `TUTOR_RELAY_PRIMARY_MODEL=gemma4:e4b@local`, `TUTOR_RELAY_FALLBACK_MODEL` leer und `TUTOR_RELAY_REASONING_EFFORT=none`. Damit enthält jede produktive Tutor-Anfrage genau einen `@local`-Versuch mit der in #575 geprüften Reasoning-Konfiguration. Der Rotator reicht diesen an Ollama auf `11434` des RMI-PC durch. Die Provider-Schicht in TrainLabs bleibt unverändert und kennt keinen Beta-Sonderfall.
 - **Zeit:** Amplify beendet SSR-Anfragen nach 30 s. Der eine lokale Relay-Versuch hat standardmäßig 10 s; das Relay selbst gibt nach 22 s auf und die Server Function nach `LLM_TIMEOUT_MS` (Standard 25 s). Danach antwortet der deterministische Tutor.
 - **Kein Cloud-Prompt in der Beta:** Ein nicht mit `@local` endender Modellname darf in der produktiven Beta-Konfiguration nicht vorkommen. Der Health-Aufruf darf weiterhin technische Rotator-/Cloud-Metadaten ohne Tutor-Prompt und ohne Modellinferenz prüfen; diese Cloud-Diagnose entscheidet bei ausschließlich lokaler Modellkonfiguration nicht über den Gesamtstatus.
 - Welche Route geantwortet hat, zeigen die Antwort-Header `x-tutor-relay-attempt`, `x-tutor-relay-model`, `x-ollama-route`, `x-ollama-account` und `via`; die Lambda protokolliert sie ohne Prompt-Inhalt. Für die Beta-Evidence muss der Modellname `gemma4:e4b@local` und die Route lokal sein; `via` bzw. eine Cloud-Account-Angabe wären ein Fehler.
@@ -137,7 +175,7 @@ Browser
    chmod 600 ~/.config/trainlabs-tutor-relay/payload.key
    ```
 
-3. **Beta-Konfiguration:** `TUTOR_RELAY_PRIMARY_MODEL` und `TUTOR_RELAY_FALLBACK_MODEL` werden für die geschlossene Beta in der Amplify-Ressource fest auf `gemma4:e4b@local` bzw. leer gesetzt. Weitere unterstützte Relay-Parameter sind `TUTOR_RELAY_PRIMARY_TIMEOUT_SECONDS`, `TUTOR_RELAY_FALLBACK_TIMEOUT_SECONDS`, `TUTOR_RELAY_DEADLINE_MS`, `TUTOR_RELAY_REASONING_EFFORT`, `TUTOR_RELAY_SSH_HOST`, `TUTOR_RELAY_ROTATOR_URL` und `TUTOR_RELAY_OLLAMA_URL` (Ollama auf dem RMI-PC, nur für den Health-Aufruf; Standard `http://localhost:11434`).
+3. **Beta-Konfiguration:** `TUTOR_RELAY_PRIMARY_MODEL`, `TUTOR_RELAY_FALLBACK_MODEL`, `TUTOR_RELAY_REASONING_EFFORT` und `TUTOR_RELAY_SSH_HOST` werden für die geschlossene Beta in der Amplify-Ressource fest auf `gemma4:e4b@local`, leer, `none` beziehungsweise `nas_192_168_178_81` gesetzt. Weitere unterstützte Relay-Parameter sind `TUTOR_RELAY_PRIMARY_TIMEOUT_SECONDS`, `TUTOR_RELAY_FALLBACK_TIMEOUT_SECONDS`, `TUTOR_RELAY_DEADLINE_MS`, `TUTOR_RELAY_ROTATOR_URL` und `TUTOR_RELAY_OLLAMA_URL` (Ollama auf dem RMI-PC, nur für den Health-Aufruf; Standard `http://localhost:11434`).
 
 ### Prüfen auf dem RMI-PC
 
@@ -237,7 +275,19 @@ Andere Tutor-, UI- oder Runtime-Dateien dürfen weder Ollama-Endpunkte noch `LLM
 
 ## Strukturierte Antworten
 
-Für `structuredOutput: true` sendet der Adapter `response_format: { "type": "json_object" }`. Der Contract-Test prüft eine JSON-Antwort mit `vscode.activityBar.explorer` gegen den realen VS-Code-Runtime-Katalog. Die fachlichen Guardrails für freie Tutorantworten folgen separat in AITP-52.
+Der providerneutrale Vertrag unterstützt weiterhin `structuredOutput: true` für allgemeinen
+JSON-Modus. Der Tutor verwendet darüber hinaus ein striktes `json_schema`: exakt die fünf Felder
+`intent`, `confidence`, `answer`, `kind` und `uiTargetRefs`, keine zusätzlichen Felder und nur die
+UI-Referenzen, die im aktuellen serverseitigen Szenariokontext tatsächlich erlaubt sind. Der
+Ollama-Adapter bildet diesen Vertrag auf `response_format.type=json_schema` ab; das Relay validiert
+und transportiert das Schema unverändert. Die nachgelagerten Zod- und Sicherheits-Guardrails bleiben
+verbindlich und verwerfen weiterhin widersprüchliche Intent-/Kind-Kombinationen oder unzulässige
+Aktionen.
+
+Eine HTTP-200-Antwort mit leerem beziehungsweise `null`-Inhalt gilt als fehlgeschlagene
+Modellantwort, aber nicht mehr als verschwundene Providerantwort: Modellkennung, Tokenzähler und
+`finish_reason` bleiben für die private #575-Diagnose erhalten. Der Tutor zeigt dabei ausschließlich
+die sichere Rückfrage. Diese Messbarkeit ändert weder das Output-Limit noch die Freigabeschwellen.
 
 ## Sicherheitsgrenze
 

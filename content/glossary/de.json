@@ -262,6 +262,7 @@
       "aliases": ["git commit", "Speicherpunkt"],
       "simple": "Ein Commit ist ein nachvollziehbarer Speicherpunkt der zuvor vorgemerkten Änderungen.",
       "advanced": "Ein Commit referenziert einen vollständigen Projektzustand, besitzt Metadaten und verweist auf seine Vorgänger. Die Commit-Nachricht beschreibt den Zweck der Änderung.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["vscode.activityBar.scm"]
     },
     {
@@ -318,6 +319,7 @@
       "aliases": ["Chat", "GitHub Copilot Chat"],
       "simple": "Copilot Chat ist die dialogorientierte Arbeitsform: Du stellst Fragen oder Aufgaben und erhältst Antworten im Verlauf einer Unterhaltung.",
       "advanced": "Eine Chat-Anfrage wird mit dem jeweils verfügbaren Kontext verarbeitet. Chat ist von Inline-Vorschlägen im Editor getrennt und kann je nach Modus von reiner Erklärung bis zu agentischer Arbeit reichen.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["copilot.chat", "copilot.chat.toggle"]
     },
     {
@@ -347,17 +349,19 @@
     {
       "key": "copilot.inline_suggestion",
       "term": "Inline-Vorschlag",
-      "aliases": ["Inline Suggestion", "Code Completion", "Ghost Text"],
+      "aliases": ["Inline Suggestion", "Inline-Vervollständigung", "Code Completion", "Ghost Text"],
       "simple": "Ein Inline-Vorschlag erscheint direkt im Editor als vorgeschlagener Code, den du annehmen oder verwerfen kannst.",
       "advanced": "Inline-Vervollständigung ist eine andere Arbeitsform als Chat. Sie reagiert unmittelbar auf den Editor-Kontext; ein Chat-Modellwechsel muss deshalb nicht automatisch dieselbe Modellwahl für Inline-Vorschläge bedeuten.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["copilot.inline.suggestion", "copilot.inline.accept", "copilot.inline.reject"]
     },
     {
       "key": "copilot.mcp",
-      "term": "Model Context Protocol (MCP)",
+      "term": "Model Context Protocol (MCP) und MCP-Server",
       "aliases": ["MCP", "MCP Server", "MCP-Server"],
-      "simple": "MCP ist ein offener Standard, über den ein KI-Agent auf zusätzliche Werkzeuge und Datenquellen zugreifen kann.",
-      "advanced": "Ein MCP-Server stellt definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste. MCP erweitert damit die Reichweite des Agenten; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
+      "simple": "MCP ist ein offener Standard; ein MCP-Server implementiert diesen Standard und stellt einem KI-Agenten definierte Werkzeuge oder Datenquellen bereit.",
+      "advanced": "Ein MCP-Server ist weder der Standard selbst noch das KI-Modell. Er stellt über MCP definierte Werkzeuge oder Ressourcen bereit, etwa für APIs, Datenbanken oder externe Dienste; welche Server erlaubt sind, sollte in Unternehmensumgebungen zentral gesteuert werden.",
+      "tutorIntent": "tool_question",
       "uiTargets": []
     },
     {
@@ -398,6 +402,7 @@
       "aliases": ["PR", "Änderungsvorschlag"],
       "simple": "Ein Pull Request bittet andere, die Änderungen eines Branches zu prüfen und anschließend zusammenzuführen.",
       "advanced": "Der Pull Request verbindet Base- und Head-Branch, Diff, Beschreibung, Review-Unterhaltungen und Prüfergebnisse. Er ist eine Plattformfunktion und kein eigener Git-Objekttyp.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["platform.pullRequests"]
     },
     {

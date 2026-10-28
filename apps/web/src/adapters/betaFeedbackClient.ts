@@ -1,6 +1,7 @@
 import { generateClient } from "aws-amplify/data";
 import type { Schema } from "../../../../amplify/data/resource";
 import type { FeedbackRecord } from "../lib/feedbackStore";
+import { verifiedFeedbackIssue, type FeedbackIssueReference } from "../lib/feedbackIssue.ts";
 import { encodeAwsJson } from "./awsJson.ts";
 
 export type BetaFeedbackSubmissionResult =
@@ -63,4 +64,19 @@ export async function submitBetaFeedbackWithClient(
 export function submitBetaFeedback(record: FeedbackRecord): Promise<BetaFeedbackSubmissionResult> {
   defaultClient ??= generateClient<Schema>();
   return submitBetaFeedbackWithClient(defaultClient, record);
+}
+
+/** Called only after the authenticated inbox confirms durable delivery. */
+export async function createBetaFeedbackIssue(
+  record: FeedbackRecord,
+): Promise<FeedbackIssueReference | null> {
+  defaultClient ??= generateClient<Schema>();
+  try {
+    const { data, errors } = await defaultClient.mutations.createBetaFeedbackIssue({
+      clientId: record.id,
+    });
+    return errors?.length ? null : verifiedFeedbackIssue(data);
+  } catch {
+    return null;
+  }
 }

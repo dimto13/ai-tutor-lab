@@ -5,10 +5,18 @@ export interface LlmMessage {
   content: string;
 }
 
+/** Provider-neutral JSON Schema request for a single structured model response. */
+export interface LlmStructuredOutputSchema {
+  name: string;
+  schema: Readonly<Record<string, unknown>>;
+  strict?: boolean;
+}
+
 export interface LlmRequest {
   messages: LlmMessage[];
   temperature?: number;
-  structuredOutput?: boolean;
+  /** `true` retains generic JSON mode; a schema requests constrained structured output. */
+  structuredOutput?: boolean | LlmStructuredOutputSchema;
   maxOutputTokens?: number;
   correlation?: LlmCorrelation;
 }
@@ -29,6 +37,8 @@ export interface LlmResponse {
   text: string;
   model: string;
   usage: LlmUsage;
+  /** Provider-neutral termination signal for diagnostics; never contains prompt or answer text. */
+  finishReason?: string | null;
 }
 
 /**

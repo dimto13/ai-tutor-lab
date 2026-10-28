@@ -1,4 +1,5 @@
 import { a } from "@aws-amplify/backend";
+import { feedbackIssue } from "../functions/feedback-issue/resource.ts";
 import { accountDeletion } from "../functions/account-deletion/resource.ts";
 
 /**
@@ -10,6 +11,9 @@ export const betaFeedbackSchema = {
   BetaFeedback: a
     .model({
       clientId: a.string().required(),
+      issueState: a.string(),
+      issueReference: a.string(),
+      issueNumber: a.integer(),
       tenantId: a.string().required(),
       userId: a.string().required(),
       ownerKey: a.string().required(),
@@ -50,6 +54,8 @@ export const betaFeedbackSchema = {
 
   BetaFeedbackEnvelope: a.customType({
     id: a.id().required(),
+    issueReference: a.string(),
+    issueNumber: a.integer(),
     clientId: a.string().required(),
     tenantId: a.string().required(),
     userId: a.string().required(),
@@ -85,6 +91,19 @@ export const betaFeedbackSchema = {
         entry: "./save-beta-feedback.js",
       }),
     ]),
+
+  BetaFeedbackIssueResult: a.customType({
+    status: a.string().required(),
+    issueNumber: a.integer(),
+    issueUrl: a.string(),
+  }),
+
+  createBetaFeedbackIssue: a
+    .mutation()
+    .arguments({ clientId: a.string().required() })
+    .returns(a.ref("BetaFeedbackIssueResult"))
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(feedbackIssue)),
 
   listBetaFeedback: a
     .query()

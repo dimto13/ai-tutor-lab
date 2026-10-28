@@ -20,7 +20,7 @@
         "challenge",
         "mod(?:us|i) (?:\\S+ ){0,3}(?:trainings?|übung|plattform)"
       ],
-      "answer": "Es gibt drei Trainingsmodi: In Explore erkundest du die Oberfläche frei, ohne Fehler machen zu können. In Guided führt dich die Plattform Schritt für Schritt und bietet pro Schritt bis zu drei Hilfen an. In Challenge ist nur das Ziel vorgegeben, geprüft wird dein Ergebnis. Für die Punkte zählt Explore halb, Guided einfach und Challenge doppelt."
+      "answer": "Es gibt drei Trainingsmodi: In Explore erkundest du die Oberfläche frei, ohne Fehler machen zu können. In Guided führt dich die Plattform Schritt für Schritt und bietet pro Schritt bis zu drei Hilfen an. In Challenge ist nur das Ziel vorgegeben, geprüft wird dein Ergebnis. Für die Punkte zählt Explore halb, Guided einfach und Challenge doppelt. Um den Modus zu wechseln, gehst du zurück zur Startseite und wählst beim selben Training den gewünschten Modus aus."
     },
     {
       "id": "help",

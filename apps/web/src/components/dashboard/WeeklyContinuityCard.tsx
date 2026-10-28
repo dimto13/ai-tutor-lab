@@ -144,6 +144,7 @@ export function WeeklyContinuityCard() {
                 key={run.sessionId}
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
                 data-session-id={run.sessionId}
+                data-finished-at={run.finishedAt}
                 data-scenario-id={run.scenarioId}
               >
                 <span className="min-w-0 font-medium text-foreground">

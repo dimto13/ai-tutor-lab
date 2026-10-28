@@ -27,6 +27,7 @@
       "aliases": ["Kommandozeile", "CLI"],
       "simple": "Das Terminal ist ein textbasiertes Arbeitsfenster. Dort kannst du gewöhnliche Kommandos ausführen oder mit einem CLI-Agenten arbeiten.",
       "advanced": "Ein Terminal stellt die textbasierte Ein- und Ausgabe für eine Shell oder ein CLI-Werkzeug bereit. Im Training ist diese Oberfläche vollständig simuliert; es werden keine Prozesse auf dem Entwicklungsrechner gestartet.",
+      "tutorIntent": "tool_question",
       "uiTargets": ["claude.prompt.input"]
     },
     {

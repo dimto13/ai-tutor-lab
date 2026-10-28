@@ -55,7 +55,7 @@ export function loadRelayConfig(env = process.env) {
     fallbackTimeoutSeconds: positiveInteger(env["TUTOR_RELAY_FALLBACK_TIMEOUT_SECONDS"], 9),
     // Amplify Hosting ends SSR requests after 30 s; the relay answers or gives up well before.
     deadlineMs: positiveInteger(env["TUTOR_RELAY_DEADLINE_MS"], 22_000),
-    // Unset by default: without its reasoning step gemma4:e4b drops `kind` and `uiTargetRefs`.
+    // Provider-neutral default; the closed-beta resource pins the separately quality-tested value.
     reasoningEffort: env["TUTOR_RELAY_REASONING_EFFORT"] ?? "",
   };
 }
@@ -80,6 +80,40 @@ function authorized(event, bearer) {
   const actual = Buffer.from(String(event.headers?.["authorization"] ?? ""));
   const expected = Buffer.from(`Bearer ${bearer}`);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function record(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+}
+
+function forwardedResponseFormat(value) {
+  const format = record(value);
+  if (!format) return null;
+  if (format.type === "json_object") return { type: "json_object" };
+  if (format.type !== "json_schema") return null;
+
+  const definition = record(format.json_schema);
+  const schema = record(definition?.schema);
+  const properties = record(schema?.properties);
+  const required = schema?.required;
+  if (
+    typeof definition?.name !== "string" ||
+    !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(definition.name) ||
+    definition.strict !== true ||
+    schema?.type !== "object" ||
+    schema.additionalProperties !== false ||
+    !properties ||
+    !Array.isArray(required) ||
+    required.length === 0 ||
+    new Set(required).size !== required.length ||
+    required.some((name) => typeof name !== "string" || !(name in properties))
+  ) {
+    return null;
+  }
+  return {
+    type: "json_schema",
+    json_schema: { name: definition.name, strict: true, schema },
+  };
 }
 
 function requestBody(event) {
@@ -107,7 +141,11 @@ export function upstreamBody(request, model, reasoningEffort) {
   if (Number.isInteger(maxTokens) && maxTokens > 0 && maxTokens <= MAX_OUTPUT_TOKENS) {
     body.max_tokens = maxTokens;
   }
-  if (responseFormat?.type === "json_object") body.response_format = { type: "json_object" };
+  if (responseFormat !== undefined) {
+    const forwarded = forwardedResponseFormat(responseFormat);
+    if (!forwarded) return null;
+    body.response_format = forwarded;
+  }
   if (reasoningEffort) body.reasoning_effort = reasoningEffort;
   return body;
 }

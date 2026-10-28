@@ -23,6 +23,7 @@ const glossaryConceptSchema = z.object({
   aliases: z.array(z.string()).optional(),
   simple: z.string().min(1),
   advanced: z.string().min(1),
+  tutorIntent: z.enum(["tool_question", "general_question"]).optional(),
   uiTargets: z.array(z.string().min(1)),
 });
 
