@@ -11,7 +11,7 @@ const lines = readFileSync(
 function job(name: string): string {
   const start = lines.indexOf(`  ${name}:`);
   assert.ok(start >= 0, `Missing CI job ${name}`);
-  const end = lines.findIndex((line, index) => index > start && /^  [\w-]+:/.test(line));
+  const end = lines.findIndex((line, index) => index > start && /^ {2}[\w-]+:/.test(line));
   return lines.slice(start, end < 0 ? undefined : end).join("\n");
 }
 
