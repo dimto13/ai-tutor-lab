@@ -1,10 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  diagnoseCloudRoute,
   diagnoseLocalRoute,
   diagnoseModelCompletion,
   failsCriticalCase,
 } from "../../scripts/tutor-quality-diagnostics.ts";
+
+test("cloud QA requires account and exact model evidence and rejects local routes", () => {
+  const cloud = {
+    requests: 1,
+    via: "1.1 google",
+    account: "cloud-account",
+    route: null,
+    rawModel: "gemma4:31b",
+    expectedModel: "gemma4:31b",
+    rawResponseReceived: true,
+  };
+  assert.deepEqual(diagnoseCloudRoute(cloud), []);
+  assert.deepEqual(diagnoseCloudRoute({ ...cloud, account: null }), ["cloud_attestation_missing"]);
+  assert.deepEqual(diagnoseCloudRoute({ ...cloud, account: "local", route: "local:gemma4:31b" }), [
+    "local_account_on_cloud",
+    "local_route_on_cloud",
+  ]);
+  assert.deepEqual(diagnoseCloudRoute({ ...cloud, rawModel: "other" }), ["model_mismatch"]);
+  assert.deepEqual(diagnoseCloudRoute({ ...cloud, requests: 2, rawResponseReceived: false }), [
+    "request_count_not_one",
+    "provider_response_missing",
+  ]);
+});
 
 const allowedUiTargetRefs = ["vscode.activityBar.explorer"];
 const example = (changes: Record<string, unknown> = {}) =>

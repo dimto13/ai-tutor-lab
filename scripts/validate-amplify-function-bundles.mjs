@@ -2,6 +2,7 @@ import { build } from "esbuild";
 import { resolve } from "node:path";
 
 const entryPoints = [
+  ["amplify/functions/feedback-issue/handler.js", "@aws-sdk/client-dynamodb"],
   ["amplify/functions/telemetry-deletion-worker/handler.js", "@aws-sdk/client-dynamodb"],
   ["amplify/functions/telemetry-aggregate-projector/handler.js", "@aws-sdk/client-dynamodb"],
   ["amplify/functions/tutor-relay/handler.js", "@aws-sdk/client-ssm"],

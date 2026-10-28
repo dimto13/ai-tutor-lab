@@ -32,6 +32,12 @@ const { values } = parseArgs({
 // or the RMI-PC is stopped.
 const scenarios = {
   default: {},
+  cloud: {
+    TUTOR_RELAY_PRIMARY_MODEL: "gemma4:31b",
+    TUTOR_RELAY_FALLBACK_MODEL: "",
+    TUTOR_RELAY_REASONING_EFFORT: "none",
+    TUTOR_RELAY_SSH_HOST: "nas_192_168_178_81",
+  },
   // The rotator rejects an unknown cloud model, so the relay has to fall back to the RMI-PC.
   fallback: { TUTOR_RELAY_PRIMARY_MODEL: "trainlabs-unknown-cloud-model" },
   local: {

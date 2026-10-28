@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Camera, Download, MessageSquareWarning, Trash2, X } from "lucide-react";
 import { captureTrainingSurfaceScreenshot } from "@/lib/feedbackScreenshot";
+import { feedbackConfirmation, type FeedbackIssueReference } from "@/lib/feedbackIssue";
 import { persistBetaFeedback, retryBetaFeedback } from "@/lib/betaFeedbackSubmission";
 import {
   acknowledgeFeedbackNotice,
@@ -24,7 +25,7 @@ interface FeedbackCaptureProps {
   initialText?: string;
   initialKind?: FeedbackKind;
   /** Runs when the dialog closes after a delivered submission, so its confirmation stays visible. */
-  onSubmitted?: () => void;
+  onSubmitted?: (issue?: FeedbackIssueReference) => void;
 }
 
 const problemKinds: Array<{ value: FeedbackKind; label: string }> = [
@@ -52,6 +53,7 @@ export function FeedbackCapture({
   const [submitting, setSubmitting] = useState(false);
   const [pendingRecord, setPendingRecord] = useState<FeedbackRecord | null>(null);
   const [delivered, setDelivered] = useState(false);
+  const [issue, setIssue] = useState<FeedbackIssueReference | undefined>();
   const [recordCount, setRecordCount] = useState(0);
   const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
   const [screenshotConsentVisible, setScreenshotConsentVisible] = useState(false);
@@ -67,6 +69,7 @@ export function FeedbackCapture({
     setSubmitting(false);
     setPendingRecord(null);
     setDelivered(false);
+    setIssue(undefined);
     setScreenshotConsentVisible(false);
     setScreenshot(null);
     setScreenshotBusy(false);
@@ -84,7 +87,7 @@ export function FeedbackCapture({
       setNoticeAcknowledged(hasAcknowledgedFeedbackNotice());
       return;
     }
-    if (delivered) onSubmitted?.();
+    if (delivered) onSubmitted?.(issue);
     resetTransientState();
   };
 
@@ -122,6 +125,7 @@ export function FeedbackCapture({
       setText("");
       setSaved(true);
       setDelivered(true);
+      setIssue(result.issue);
     } finally {
       setSubmitting(false);
     }
@@ -198,10 +202,12 @@ export function FeedbackCapture({
           {!noticeAcknowledged ? (
             <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-[12px] leading-relaxed text-foreground">
               Dein Feedbacktext und der angezeigte strukturierte Kontext werden an die geschützte
-              Beta-Inbox gesendet. Nutzer- und Mandantenzuordnung erfolgen serverseitig. Gib bitte
-              keine personenbezogenen, vertraulichen oder geheimen Inhalte ein. Ein optionaler
-              Screenshot bleibt ausschließlich lokal in deinem Browser und wird nicht an die
-              Beta-Inbox übertragen.
+              Beta-Inbox gesendet. Bei Bugs wird ein öffentliches GitHub-Issue ausschließlich mit
+              technischem Kontext verknüpft; dein Meldungstext bleibt in der geschützten Inbox.
+              Nutzer- und Mandantenzuordnung erfolgen serverseitig. Gib bitte keine
+              personenbezogenen, vertraulichen oder geheimen Inhalte ein. Ein optionaler Screenshot
+              bleibt ausschließlich lokal in deinem Browser und wird nicht an die Beta-Inbox
+              übertragen.
             </div>
           ) : null}
 
@@ -345,7 +351,19 @@ export function FeedbackCapture({
 
           {saved ? (
             <p role="status" className="mt-3 text-[12px] text-success">
-              Feedback an die Beta-Inbox gesendet. Dein Trainingsfortschritt bleibt unverändert.
+              {issue
+                ? feedbackConfirmation(issue)
+                : "Feedback an die Beta-Inbox gesendet. Dein Trainingsfortschritt bleibt unverändert."}
+              {issue ? (
+                <a
+                  className="ml-1 underline"
+                  href={issue.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Issue #{issue.number} öffnen
+                </a>
+              ) : null}
             </p>
           ) : null}
           {saveError ? (

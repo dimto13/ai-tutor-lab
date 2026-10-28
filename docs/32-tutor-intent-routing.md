@@ -365,3 +365,45 @@ berichtete echte Lauf auf `86b2f188` hatte 21/40 **akzeptierte** Routen (52,5 %)
 fünf automatische kritische und neun zusammengesetzte Route-Fehler; er ist FAIL. Die
 ursprüngliche Roh-Intent-Quote kann aus diesem Altformat ohne private Rohdaten nicht
 nachträglich behauptet werden.
+
+## Cloud-Qualitätsprüfung und Bug-Issue-Rückgabe (#611)
+
+Die Owner-Vorgabe vom 28.10.2026 ersetzt für den Tutor die lokale Modellvorgabe.
+Die vorhandene 40-Fälle-Matrix einschließlich zehn zurückgehaltener Fälle und aller kritischen
+Negativfälle bleibt unverändert. `--allow-cloud-rotator` erfordert weiterhin beide echten
+Modell-Opt-ins, exakt den NAS-Endpunkt und einen expliziten Cloud-Kandidaten. Die Cloud-Diagnose
+verlangt den Account-Header, das genaue Antwortmodell, einen einzigen Aufruf und keinerlei
+lokale Routenmarker. Der Runner nutzt denselben äußeren JSON-Fence-Normalisierer wie der Relay,
+weil die Cloud das angeforderte JSON-Schema nicht erzwingt. Die Anwendung validiert unverändert strikt.
+Lokale Baseline und Cloud-Ergebnis werden getrennt ausgewiesen; weder Screen noch automatische
+Matrix ersetzt die in #575 geforderte semantische und authentifizierte UI-Abnahme.
+
+Nach expliziter Bestätigung speichert die App die Bugbeschreibung zuerst in der privaten Beta-Inbox.
+Erst danach ruft sie `createBetaFeedbackIssue(clientId)` auf. Die Funktion liest ausschließlich
+den vom authentifizierten Nutzer und Mandanten bestimmten Inbox-Datensatz. Das Modell bekommt
+keine GitHub-Schreibrechte und darf keine Nummer erfinden. GitHub-Zugriff erfolgt nur serverseitig
+über das bereits vorhandene Secret `RUNTIME_INCIDENT_GITHUB_TOKEN` (Repository-limitiertes issues:write).
+Das öffentliche Triage-Issue enthält ausschließlich statischen Text und einen autorisierten
+Szenario-/Moduswert aus dem veröffentlichten Katalog; Originaltext, freie Kontextfelder,
+Identitäten, Screenshots und Tokens werden nicht veröffentlicht. Ein opaker `feedback-ref` verbindet
+das Issue mit dem geschützten Inbox-Datensatz (`issueReference`/`issueNumber` im Admin-Envelope).
+Das Issue erhält M3, Epic-/Typ-/Prio-/Parked-Labels und wird dem Qualitäts-Epic zugeordnet.
+Die inhaltliche Triage geschieht weiterhin durch das Team, ausführliche Bündelung bleibt #148.
+
+Ein atomarer Claim verhindert doppelte Issues bei Parallelaufrufen. Höchstens zehn neue Issues
+pro Minute über alle Nutzer hinweg dürfen den serverseitigen globalen Admission-Counter passieren;
+das bestehende Inbox-Limit pro Nutzer bleibt zusätzlich erhalten. Bei verlorener GitHub-Antwort
+wird beim erneuten Prüfen nach dem opaken Marker gesucht, niemals blind ein zweites Issue erstellt.
+Definitive Ablehnungen des Erstellungsaufrufs (etwa HTTP 403/429) geben den Claim für einen späteren sicheren Versuch frei. Bei Crash vor dem POST oder unklarem Serverausgang kann der Datensatz `creating`
+bleiben: Die Oberfläche meldet dann ausdrücklich „Issue noch nicht bestätigt“ und erhält den
+Retry-Datensatz. Berechtigte Operatoren prüfen GitHub nach `feedback-ref`, bevor sie einen verwaisten
+Claim manuell zurücksetzen. Keine erfundene Issue-Nummer und keine Rückstufung zu einer scheinbar
+erfolgreichen reinen Inbox-Meldung.
+
+Betriebsprüfung nach Owner-Deployment: echten Bug im authentifizierten Tutor bestätigen, echte
+Nummer/Link sehen, denselben Vorgang erneut prüfen (gleiche Nummer), Inbox-Zuordnung und Epic prüfen.
+CloudWatch `/aws/lambda/<feedback-issue-Funktionsname>` und die technischen Relay-Logs zeigen
+Laufzeit-/Berechtigungsfehler; die Funktion protokolliert keine Nutzertexte. Gesunder Zustand:
+`status=created`, bestätigte Nummer/URL und dauerhaft gespeicherte Zuordnung. `pending`/`unavailable`
+bleiben offen. Es gibt keinen Browser-/Token-Bypass; bei GitHub-Ausfall bleibt die private Inbox
+als dauerhafte Meldung erhalten. Diese Prüfung ist vor tatsächlichem Deployment NOT_TESTED.

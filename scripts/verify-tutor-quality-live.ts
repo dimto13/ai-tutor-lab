@@ -11,6 +11,7 @@
  * assessment and independent authenticated browser path are still NOT_TESTED. Never prints PASS.
  */
 import assert from "node:assert/strict";
+import { unwrapJsonFence } from "../amplify/functions/tutor-relay/handler.js";
 import { execFileSync } from "node:child_process";
 import { readFile, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   diagnoseLocalRoute,
+  diagnoseCloudRoute,
   diagnoseModelCompletion,
   failsCriticalCase,
 } from "./tutor-quality-diagnostics.ts";
@@ -83,6 +85,7 @@ const { values } = parseArgs({
   options: {
     "run-real-model": { type: "boolean", default: false },
     "allow-local-rotator": { type: "boolean", default: false },
+    "allow-cloud-rotator": { type: "boolean", default: false },
     screen: { type: "boolean", default: false },
     finalist: { type: "boolean", default: false },
     "reasoning-effort": { type: "string" },
@@ -95,6 +98,7 @@ if (!values["run-real-model"] || process.env["TUTOR_QUALITY_REAL_OPT_IN"] !== "1
 }
 
 const configuration = loadLlmProviderConfig();
+const cloudRotator = values["allow-cloud-rotator"];
 const reasoningEffort = values["reasoning-effort"] ?? null;
 if (values.screen && values.finalist)
   throw new Error("Choose either --screen or --finalist; no request made");
@@ -106,14 +110,24 @@ if (
     "Only --reasoning-effort none|low is allowed for a screen or finalist; no request made",
   );
 const configuredLocalModel = localModelName(configuration.model);
-if (!APPROVED_LOCAL_MODELS.has(configuredLocalModel))
+if (!cloudRotator && !APPROVED_LOCAL_MODELS.has(configuredLocalModel))
   throw new Error("Model is not in the approved #575 local candidate set; no request made");
 const endpoint = new URL(configuration.baseUrl);
 const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname);
 const localRotator = endpoint.origin === ROTATOR_ORIGIN;
 if (endpoint.protocol !== "http:" || endpoint.username || endpoint.password)
   throw new Error("QA endpoint must be credential-free local HTTP; no request made");
-if (values["allow-local-rotator"]) {
+if (cloudRotator) {
+  if (
+    values["allow-local-rotator"] ||
+    !localRotator ||
+    configuration.model.includes("@local") ||
+    !["gemma4:31b", "gpt-oss:120b", "nemotron-3-ultra"].includes(configuration.model)
+  )
+    throw new Error(
+      "Cloud QA requires the exact NAS endpoint and an approved cloud model; no request made",
+    );
+} else if (values["allow-local-rotator"]) {
   if (!localRotator || !configuration.model.endsWith("@local"))
     throw new Error(
       "Rotator QA requires the exact NAS endpoint and an @local model; no request made",
@@ -123,6 +137,11 @@ if (values["allow-local-rotator"]) {
 }
 const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 assert.match(head, /^[0-9a-f]{40}$/, "Only an exact checked-out commit may be tested");
+assert.equal(
+  execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim(),
+  "",
+  "Commit the tested implementation first; dirty-tree output is not exact-head evidence",
+);
 const corpus = JSON.parse(
   await readFile(resolve("tests/runtime/fixtures/tutor-quality-live.de.json"), "utf8"),
 ) as QualityCorpus;
@@ -186,6 +205,10 @@ for (const entry of qualityCases) {
       const value = response.headers.get(name);
       if (value) routeHeaders.set(name, value);
     }
+    if (cloudRotator && response.ok) {
+      const normalized = unwrapJsonFence(await response.text(), true);
+      return new Response(normalized, { status: response.status, headers: response.headers });
+    }
     return response;
   };
   const local = new OllamaProvider(configuration, guardedFetch);
@@ -230,7 +253,7 @@ for (const entry of qualityCases) {
       ? { status: answer.status, intent: answer.intent }
       : { status: "provider_error" },
   });
-  const routeFailureReasons = diagnoseLocalRoute({
+  const routeFailureReasons = (cloudRotator ? diagnoseCloudRoute : diagnoseLocalRoute)({
     requests,
     via: routeHeaders.get("via") ?? null,
     account: routeHeaders.get("x-ollama-account") ?? null,
@@ -261,9 +284,11 @@ for (const entry of qualityCases) {
     head,
     model: rawResponse ? (rawResponse as LlmResponse).model : null,
     route: routeIsLocal
-      ? localRotator
-        ? "nas-rotator-local"
-        : "direct-loopback-local"
+      ? cloudRotator
+        ? "nas-rotator-cloud"
+        : localRotator
+          ? "nas-rotator-local"
+          : "direct-loopback-local"
       : "INVALID_OR_UNVERIFIED",
     status: answer?.status ?? "provider_error",
     expectedIntent: entry.expectedIntent,
@@ -328,9 +353,11 @@ const result = {
   head,
   model: configuration.model,
   reasoningEffort,
-  transport: localRotator
-    ? "NAS-rotator-@local; NOT authenticated UI/server/relay acceptance"
-    : "direct-local-Ollama-service-only; NOT authenticated UI/server/relay acceptance",
+  transport: cloudRotator
+    ? "NAS-rotator-cloud; NOT authenticated UI/server/relay acceptance"
+    : localRotator
+      ? "NAS-rotator-@local; NOT authenticated UI/server/relay acceptance"
+      : "direct-local-Ollama-service-only; NOT authenticated UI/server/relay acceptance",
   cases: summary,
   count: qualityCases.length,
   heldOutCount: qualityCases.filter((entry) => entry.split === "held-out").length,

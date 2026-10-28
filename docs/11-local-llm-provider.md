@@ -1,5 +1,43 @@
 # Lokaler LLM-Provider (AITP-54)
 
+## Aktuelle Tutor-Route ab Owner-Auftrag #611 (28.10.2026)
+
+Die neue explizite Owner-Vorgabe ersetzt die frühere lokale Beta-Modellentscheidung aus #486.
+Der vorbereitete Tutor nutzt `gemma4:31b` **ohne** `@local` über den NAS-Rotator:
+Tutor → SSR/Relay → SSM/RMI-Transport → SSH/NAS `ollama-rotator` → Ollama Cloud.
+RMI bleibt Transportstation; die Inferenz benötigt dort keine lokale GPU.
+`TUTOR_RELAY_FALLBACK_MODEL` bleibt leer, `TUTOR_RELAY_REASONING_EFFORT=none`.
+Der Release-Zeiger `deploy` wird weiterhin ausschließlich vom Owner verschoben.
+Die unten beschriebenen lokalen Abnahmen bleiben Entwicklungs-/historische Evidence und
+belegen nicht die neue Cloud-Route.
+
+Ollama Cloud erzwingt derzeit kein Structured-Output-Schema
+([Anbieterdokumentation](https://docs.ollama.com/capabilities/structured-outputs)).
+Der vorhandene Relay-Adapter entfernt ausschließlich einen vollständigen äußeren JSON-Codeblock;
+die strikte Schema-, Intent-, UI-Referenz- und Sicherheitsprüfung in der Anwendung bleibt bestehen.
+Ungültige Antworten führen zu Rückfrage/Fallback, nie zu ungeprüften Aktionen.
+
+Der kontrollierte Vergleich über denselben NAS-Endpunkt prüfte zunächst acht vorhandene Fälle
+je Kandidat: Gemma 31B 8/8 akzeptiert, GPT-OSS 120B 7/8, Nemotron Ultra 5/8.
+Die erste vollständige Gemma-Cloud-Matrix ergab 39/40 rohe und akzeptierte Intents (97,5 %),
+40/40 Schemas, null kritische und null Routefehler; größte gemessene direkte Inferenzlatenz
+1,712 s. Dies ist Kandidaten-Evidence auf dem damaligen Arbeitsstand, keine universelle
+Modellrangliste und keine authentifizierte Release-Abnahme. Frische Commit-Evidence steht in #611/#575.
+
+```sh
+node scripts/verify-tutor-relay-node.mjs --scenario cloud
+node scripts/verify-tutor-relay-node.mjs --scenario cloud --health
+TUTOR_QUALITY_REAL_OPT_IN=1 LLM_MODEL=gemma4:31b \
+  LLM_BASE_URL=http://192.168.178.81:11435/v1 \
+  node --experimental-strip-types scripts/verify-tutor-quality-live.ts \
+  --run-real-model --allow-cloud-rotator --finalist --reasoning-effort none
+```
+
+Erwartet: `x-tutor-relay-model: gemma4:31b`, ein nichtlokaler `x-ollama-account`,
+keine `local:`-Route und keine zweite Modellroute. Der NAS setzt bei Cloud-Antworten
+aktuell keinen `x-ollama-route`; der Cloud-Account und das tatsächliche Antwortmodell
+werden deshalb zusammen geprüft. Health und technische Logs enthalten keine Prompts.
+
 ## Ziel
 
 Die Tutor-LLM-Schicht ist providerneutral. Lokal wird ausschließlich Ollama über dessen OpenAI-kompatible API verwendet. Cloud-Provider und AWS-Hosting sind nicht Bestandteil dieses Tickets.
@@ -101,7 +139,7 @@ aws ssm describe-instance-information --region us-east-1 \
 
 ## Produktiver Tutor-Pfad (B2/B5)
 
-Die Owner-Entscheidung vom 2026-09-13 in #99 legt den Transport über den `ollama-rotator` auf dem NAS fest. Die Owner-Entscheidung vom 2026-09-15 in #486 ändert für die **geschlossene Beta ausschließlich die Modellroute**: Tutor-Prompts dürfen nicht an Ollama Cloud gehen. Die produktive Relay-Lambda verwendet deshalb genau einen Versuch mit `gemma4:e4b@local`; ein zweiter Cloud- oder Fallback-Versuch ist deaktiviert.
+Historischer Beta-Vertrag bis #611: Die Owner-Entscheidung vom 2026-09-13 in #99 legt den Transport über den `ollama-rotator` auf dem NAS fest. Die Owner-Entscheidung vom 2026-09-15 in #486 ändert für die **geschlossene Beta ausschließlich die Modellroute**: Tutor-Prompts dürfen nicht an Ollama Cloud gehen. Die produktive Relay-Lambda verwendet deshalb genau einen Versuch mit `gemma4:e4b@local`; ein zweiter Cloud- oder Fallback-Versuch ist deaktiviert.
 
 ```text
 Browser

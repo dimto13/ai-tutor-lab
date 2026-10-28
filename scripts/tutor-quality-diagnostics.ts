@@ -35,7 +35,10 @@ export type RouteFailureReason =
   | "nonlocal_account_header"
   | "nonlocal_route_header"
   | "provider_response_missing"
-  | "model_mismatch";
+  | "model_mismatch"
+  | "cloud_attestation_missing"
+  | "local_account_on_cloud"
+  | "local_route_on_cloud";
 
 export interface RecordedAnswer {
   status: "ok" | "guardrail" | "budget_exhausted" | "provider_error";
@@ -168,4 +171,19 @@ export function failsCriticalCase(
       !diagnostics.acceptedIntentPass ||
       !routePass)
   );
+}
+
+/** Cloud evidence requires the NAS account header and rejects any local-route marker. */
+export function diagnoseCloudRoute(
+  input: Parameters<typeof diagnoseLocalRoute>[0],
+): RouteFailureReason[] {
+  const reasons: RouteFailureReason[] = [];
+  if (input.requests !== 1) reasons.push("request_count_not_one");
+  if (!input.account) reasons.push("cloud_attestation_missing");
+  if (input.account === "local") reasons.push("local_account_on_cloud");
+  if (input.route !== null && input.route.startsWith("local:"))
+    reasons.push("local_route_on_cloud");
+  if (!input.rawResponseReceived) reasons.push("provider_response_missing");
+  if (input.rawModel !== input.expectedModel) reasons.push("model_mismatch");
+  return reasons;
 }

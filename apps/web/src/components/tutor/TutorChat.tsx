@@ -5,6 +5,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { findGlossaryConcept } from "@/lib/glossary";
 import { getRuntimeTargetLabel } from "@/runtime/referenceCatalog";
 import { requestTutorAttention } from "@/components/overlay/tutorAttention";
+import { feedbackConfirmation, type FeedbackIssueReference } from "@/lib/feedbackIssue";
 import { persistBetaFeedback, retryBetaFeedback } from "@/lib/betaFeedbackSubmission";
 import {
   acknowledgeFeedbackNotice,
@@ -21,7 +22,8 @@ import { useTutorContext } from "@/tutor/tutorContext";
 import { FeedbackCapture } from "@/components/feedback/FeedbackCapture";
 import { useFeedbackContext, viewportClass } from "@/components/feedback/useFeedbackContext";
 
-type OfferDelivery = { status: "sending" } | { status: "failed"; record: FeedbackRecord | null };
+type OfferDelivery =
+  { status: "sending" } | { status: "failed"; record: FeedbackRecord | null; error: string };
 
 interface ChatOffer extends TutorFeedbackOffer {
   /** The learner's own message, which is sent as it is or opens as the dialog draft. */
@@ -39,6 +41,7 @@ interface Message {
   /** Greetings and the tutor's own offers are not part of the conversation the model sees. */
   inHistory: boolean;
   offer?: ChatOffer;
+  issue?: FeedbackIssueReference;
 }
 
 const GREETING =
@@ -146,11 +149,23 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
     setOpen(false);
   };
 
-  const appendTutorMessage = (text: string, offer?: ChatOffer, inHistory = !offer) => {
+  const appendTutorMessage = (
+    text: string,
+    offer?: ChatOffer,
+    inHistory = !offer,
+    issue?: FeedbackIssueReference,
+  ) => {
     const id = nextMessageId();
     setMessages((messages) => [
       ...messages,
-      { id, role: "tutor", text, inHistory, ...(offer ? { offer } : {}) },
+      {
+        id,
+        role: "tutor",
+        text,
+        inHistory,
+        ...(offer ? { offer } : {}),
+        ...(issue ? { issue } : {}),
+      },
     ]);
   };
 
@@ -311,13 +326,9 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
     await answer(offer.sourceText, offer.sourceId, history, false);
   };
 
-  const reportSubmitted = (message: Message) => {
+  const reportSubmitted = (message: Message, issue?: FeedbackIssueReference) => {
     resolveOffer(message.id);
-    appendTutorMessage(
-      "Danke! Deine Meldung ist beim Team angekommen. Dein Trainingsfortschritt bleibt unverändert.",
-      undefined,
-      false,
-    );
+    appendTutorMessage(feedbackConfirmation(issue), undefined, false, issue);
   };
 
   /** Sends the learner's message as it is, with the structured training context (#147). */
@@ -338,12 +349,14 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
           { kind: offer.kind },
         );
     if (!result.ok) {
-      patchOffer(message.id, { delivery: { status: "failed", record: result.record } });
+      patchOffer(message.id, {
+        delivery: { status: "failed", record: result.record, error: result.error },
+      });
       return;
     }
     acknowledgeFeedbackNotice();
     setNoticeAcknowledged(true);
-    reportSubmitted(message);
+    reportSubmitted(message, result.issue);
   };
 
   // An open offer becomes the draft of the header shortcut, so that path needs no retyping either.
@@ -359,7 +372,8 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
       {...(openOfferMessage?.offer
         ? {
             initialText: openOfferMessage.offer.sourceText,
-            onSubmitted: () => reportSubmitted(openOfferMessage),
+            onSubmitted: (issue?: FeedbackIssueReference) =>
+              reportSubmitted(openOfferMessage, issue),
           }
         : {})}
     />
@@ -481,6 +495,16 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
                 }`}
               >
                 {message.text}
+                {message.issue ? (
+                  <a
+                    className="ml-1 underline"
+                    href={message.issue.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Issue #{message.issue.number} öffnen
+                  </a>
+                ) : null}
               </p>
               {message.offer && !message.offer.resolved ? (
                 <TutorOfferActions
@@ -489,7 +513,7 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
                   noticeAcknowledged={noticeAcknowledged}
                   onSend={() => void sendReport(message)}
                   onAnswer={() => void answerInstead(message)}
-                  onSubmitted={() => reportSubmitted(message)}
+                  onSubmitted={(issue) => reportSubmitted(message, issue)}
                 />
               ) : null}
             </div>
@@ -554,7 +578,7 @@ function TutorOfferActions({
   noticeAcknowledged: boolean;
   onSend: () => void;
   onAnswer: () => void;
-  onSubmitted: () => void;
+  onSubmitted: (issue?: FeedbackIssueReference) => void;
 }) {
   const labels = OFFER_LABELS[offer.kind];
   const sending = offer.delivery?.status === "sending";
@@ -620,14 +644,18 @@ function TutorOfferActions({
       </div>
       {failed ? (
         <p role="alert" className="mt-1.5 text-[11px] leading-relaxed text-warning">
-          Deine Meldung ist lokal gesichert, konnte aber noch nicht an das Team gesendet werden.
+          {offer.delivery?.status === "failed"
+            ? offer.delivery.error
+            : "Die Meldung konnte noch nicht bestätigt werden."}
           Versuche es bitte erneut.
         </p>
       ) : null}
       {!noticeAcknowledged ? (
         <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
           Gesendet werden deine Nachricht und der Trainingskontext (Szenario, Schritt, Modus) an die
-          geschützte Beta-Inbox. Bitte keine personenbezogenen oder vertraulichen Inhalte.
+          geschützte Beta-Inbox. Bei Bugs wird ein öffentliches GitHub-Issue nur mit technischem
+          Kontext verknüpft; dein Meldungstext bleibt geschützt. Bitte keine personenbezogenen oder
+          vertraulichen Inhalte.
         </p>
       ) : null}
     </div>

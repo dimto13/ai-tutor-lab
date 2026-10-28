@@ -1,4 +1,5 @@
-import { submitBetaFeedback } from "../adapters/betaFeedbackClient";
+import { createBetaFeedbackIssue, submitBetaFeedback } from "../adapters/betaFeedbackClient";
+import type { FeedbackIssueReference } from "./feedbackIssue";
 import {
   saveFeedbackRecord,
   type FeedbackContextSnapshot,
@@ -8,7 +9,7 @@ import {
 } from "./feedbackStore";
 
 export type BetaFeedbackPersistResult =
-  | { ok: true; record: FeedbackRecord; duplicate: boolean }
+  | { ok: true; record: FeedbackRecord; duplicate: boolean; issue?: FeedbackIssueReference }
   | { ok: false; record: FeedbackRecord | null; error: string };
 
 /**
@@ -28,6 +29,17 @@ export async function retryBetaFeedback(
     };
   }
 
+  if (record.kind === "problem") {
+    const issue = await createBetaFeedbackIssue(record);
+    if (!issue)
+      return {
+        ok: false,
+        record,
+        error:
+          "Deine Meldung ist in der geschützten Beta-Inbox angekommen. Das GitHub-Issue wurde noch nicht bestätigt. Bitte prüfe den Status mit erneutem Senden; deine Meldung wird dabei nicht doppelt gespeichert.",
+      };
+    return { ok: true, record, duplicate: cloud.duplicate, issue };
+  }
   return { ok: true, record, duplicate: cloud.duplicate };
 }
 

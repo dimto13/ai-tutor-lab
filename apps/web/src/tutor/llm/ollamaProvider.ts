@@ -46,7 +46,8 @@ export class OllamaProvider implements LlmProvider {
   }
 
   estimateMaximumCostMicros(_request: LlmRequest): number {
-    // The supported Ollama path is locally operated and has no per-request provider charge.
+    // Operator subscription accounting has no configured per-token tariff here.
+    // Zero is a budget estimate, not a claim that cloud inference is free.
     return 0;
   }
 

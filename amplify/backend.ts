@@ -6,6 +6,7 @@ import { EventSourceMapping, FunctionUrlAuthType, StartingPosition } from "aws-c
 import { LogRetention, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
+import { feedbackIssue } from "./functions/feedback-issue/resource";
 import { accountDeletion } from "./functions/account-deletion/resource";
 import { runtimeIncidentReporter } from "./functions/runtime-incident-reporter/resource";
 import { telemetryAggregateProjector } from "./functions/telemetry-aggregate-projector/resource";
@@ -22,6 +23,7 @@ export const backend = defineBackend({
   auth,
   data,
   accountDeletion,
+  feedbackIssue,
   runtimeIncidentReporter,
   telemetryAggregateProjector,
   telemetryDeletionWorker,
@@ -37,6 +39,7 @@ cfnIdentityPool.allowUnauthenticatedIdentities = false;
 // to create it) instead of trying to take CloudFormation ownership of an already-created group.
 for (const [name, backendFunction] of [
   ["accountDeletion", backend.accountDeletion],
+  ["feedbackIssue", backend.feedbackIssue],
   ["runtimeIncidentReporter", backend.runtimeIncidentReporter],
   ["telemetryAggregateProjector", backend.telemetryAggregateProjector],
   ["telemetryDeletionWorker", backend.telemetryDeletionWorker],
@@ -127,6 +130,23 @@ backend.runtimeIncidentReporter.addEnvironment(
 backend.runtimeIncidentReporter.addEnvironment(
   "RUNTIME_INCIDENT_GITHUB_REPOSITORY",
   "dimto13/ai-tutor-lab",
+);
+
+const feedbackIssueLambda = backend.feedbackIssue.resources.lambda;
+const feedbackTable = requiredResource(
+  backend.data.resources.tables["BetaFeedback"],
+  "BetaFeedback table",
+);
+const feedbackAdmissionTable = requiredResource(
+  backend.data.resources.tables["BetaFeedbackAdmission"],
+  "BetaFeedbackAdmission table",
+);
+feedbackTable.grantReadWriteData(feedbackIssueLambda);
+feedbackAdmissionTable.grantWriteData(feedbackIssueLambda);
+backend.feedbackIssue.addEnvironment("FEEDBACK_TABLE_NAME", feedbackTable.tableName);
+backend.feedbackIssue.addEnvironment(
+  "FEEDBACK_ADMISSION_TABLE_NAME",
+  feedbackAdmissionTable.tableName,
 );
 
 aggregateTable.grantReadWriteData(projectorLambda);

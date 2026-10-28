@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { tutorDataCategory } from "../src/data-transparency/tutorDataCategory.ts";
 
-test("tutor data transparency describes the local-only beta tutor data flow and merged log retention", () => {
+test("tutor data transparency describes the cloud tutor data flow and merged log retention", () => {
   assert.equal(tutorDataCategory.id, "tutor");
   assert.equal(tutorDataCategory.title, "KI-Tutor");
 
@@ -16,13 +16,13 @@ test("tutor data transparency describes the local-only beta tutor data flow and 
   assert.match(tutorDataCategory.stored, /Frage- und Antworttexte werden nicht/);
 
   assert.match(tutorDataCategory.storage, /Cloud-Infrastruktur des Anbieters in den USA/);
-  assert.match(tutorDataCategory.storage, /eigener Hardware/);
-  assert.match(tutorDataCategory.storage, /ausschließlich lokale Modelle/);
-  assert.match(tutorDataCategory.storage, /externe Cloud-KI-Route ist nicht aktiviert/);
+  assert.match(tutorDataCategory.storage, /NAS-Rotator/);
+  assert.match(tutorDataCategory.storage, /Ollama Cloud/);
+  assert.doesNotMatch(tutorDataCategory.storage, /ausschließlich lokale Modelle/);
 
   assert.match(tutorDataCategory.recipients, /Cloud-Dienste/);
   assert.match(tutorDataCategory.recipients, /eigene Tutor-Infrastruktur/);
-  assert.match(tutorDataCategory.recipients, /kein externer Cloud-KI-Anbieter/);
+  assert.match(tutorDataCategory.recipients, /Ollama Cloud erhält/);
 
   assert.match(tutorDataCategory.retention, /30 Tagen/);
   assert.match(tutorDataCategory.retention, /technischen Tutor- und Relay-Logs/);
