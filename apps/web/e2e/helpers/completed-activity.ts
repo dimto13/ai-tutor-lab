@@ -39,7 +39,7 @@ export function completedActivityFromResponse(
   const revision = state?.["revision"];
   if (
     payload?.["scenarioId"] !== scenarioId ||
-    payload["mode"] !== "guided" ||
+    payload?.["mode"] !== "guided" ||
     typeof id !== "string" ||
     id.length === 0 ||
     typeof startedAt !== "number" ||
