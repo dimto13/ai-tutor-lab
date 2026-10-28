@@ -326,6 +326,7 @@ export function isCurrentGuidedRecoveryCheckpointAttempt(
   return (
     !current.restartPending &&
     current.restartGeneration === expected.restartGeneration &&
+    current.hydrationGeneration === expected.hydrationGeneration &&
     current.persistence === expected.persistence &&
     current.startedAt === expected.startedAt &&
     current.activeStepId === expected.stepId &&
