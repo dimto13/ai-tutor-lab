@@ -58,6 +58,8 @@ export function completedActivityFromResponse(
       (typeof activeMs !== "number" || !Number.isFinite(activeMs) || activeMs < 0))
   )
     throw new Error("The UI did not load a valid completed Guided attempt");
+  if (typeof activeMs !== "number" && completedNotBefore > 0 && startedAt >= completedNotBefore)
+    throw new Error("A newly started attempt must have measured active learning time");
   return {
     sessionId: id,
     startedAt,

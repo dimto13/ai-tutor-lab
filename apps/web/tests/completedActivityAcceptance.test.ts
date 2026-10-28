@@ -68,3 +68,16 @@ test("a stale server completion cannot stand in for the learner actions just obs
   assert.throws(() => completedActivityFromResponse(response(), scenario, 5001));
   assert.equal(completedActivityFromResponse(response(), scenario, 5000).finishedAt, 5000);
 });
+
+test("only an attempt begun before the observed actions can have legacy unknown duration", () => {
+  for (const activeMs of [null, undefined]) {
+    const current = response({ startedAt: 3000, activeMs });
+    assert.throws(() => completedActivityFromResponse(current, scenario, 3000));
+    assert.equal(completedActivityFromResponse(current, scenario, 3001).activeMs, null);
+  }
+  assert.equal(
+    completedActivityFromResponse(response({ startedAt: 3000, activeMs: 0 }), scenario, 3000)
+      .activeMs,
+    0,
+  );
+});
