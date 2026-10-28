@@ -19,6 +19,7 @@ import {
   TrainingStatePersistence,
   ensureGuidedRecoveryCheckpointPersisted,
   guidedRecoveryCheckpointRuntimeId,
+  isCurrentGuidedRecoveryCheckpointAttempt,
   restartAfterRuntimeCleanup,
 } from "../src/state/trainingStatePersistence.ts";
 
@@ -922,4 +923,121 @@ test("Guided recovery helper retains a valid same-attempt checkpoint (#606)", as
     () => false,
   );
   assert.deepEqual(await server.loadRuntimeSnapshot(key, recoveryId), original);
+});
+
+test("an unmounted Guided provider cannot enqueue recovery writes after remount (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const twoStepScenario: Scenario = {
+    ...scenario,
+    steps: [...scenario.steps, { ...scenario.steps[0], id: "two", title: "Two" }],
+  };
+  const runtimeId = "artifact-preview";
+  const recoveryId = guidedRecoveryCheckpointRuntimeId(runtimeId);
+  let releaseOldRead: (() => void) | undefined;
+  let signalReadStarted: (() => void) | undefined;
+  let deferOldRead = true;
+  let recoverySaveCalls = 0;
+  const oldReadStarted = new Promise<void>((resolve) => {
+    signalReadStarted = resolve;
+  });
+  const repository: TrainingStateRepository = {
+    loadSession: (stateKey) => server.loadSession(stateKey),
+    saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
+    loadRuntimeSnapshot: async (stateKey, id) => {
+      const captured = await server.loadRuntimeSnapshot(stateKey, id);
+      if (id === recoveryId && deferOldRead) {
+        deferOldRead = false;
+        await new Promise<void>((resolve) => {
+          releaseOldRead = resolve;
+          signalReadStarted?.();
+        });
+      }
+      return captured;
+    },
+    saveRuntimeSnapshot: (stateKey, id, snapshot, options) => {
+      if (id === recoveryId) recoverySaveCalls += 1;
+      return server.saveRuntimeSnapshot(stateKey, id, snapshot, options);
+    },
+    deleteRuntimeSnapshot: (stateKey, id, options) =>
+      server.deleteRuntimeSnapshot(stateKey, id, options),
+  };
+  const oldPersistence = new TrainingStatePersistence(repository, key, twoStepScenario);
+  const initial = (await oldPersistence.loadSession()).session;
+  const oldAttempt = completeTrainingStep(initial, twoStepScenario, "one");
+  assert.equal(oldAttempt.activeStepId, "two");
+  assert.equal(await oldPersistence.saveSession(oldAttempt), null);
+
+  // Both production functions are exercised: the exact provider predicate and write helper.
+  const oldExpected = {
+    persistence: oldPersistence,
+    restartGeneration: 0,
+    hydrationGeneration: 0,
+    startedAt: oldAttempt.startedAt,
+    stepId: "two",
+  };
+  const oldCurrent = {
+    restartPending: false,
+    restartGeneration: 0,
+    hydrationGeneration: 0,
+    persistence: oldPersistence,
+    startedAt: oldAttempt.startedAt,
+    activeStepId: "two",
+    replayStepId: null,
+  };
+  const oldPendingWrite = ensureGuidedRecoveryCheckpointPersisted(
+    oldPersistence,
+    runtimeId,
+    "two",
+    { marker: "unmounted-provider" },
+    () => isCurrentGuidedRecoveryCheckpointAttempt(oldExpected, oldCurrent),
+  );
+  await oldReadStarted;
+
+  // TrainingProvider.cancelHydration increments the generation on unmount.
+  // The remount has the same subject/scenario but a separate persistence instance.
+  oldCurrent.hydrationGeneration += 1;
+  const newPersistence = new TrainingStatePersistence(repository, key, twoStepScenario);
+  const remountedAttempt = (await newPersistence.loadSession()).session;
+  assert.equal(remountedAttempt.startedAt, oldAttempt.startedAt);
+  assert.equal(remountedAttempt.activeStepId, "two");
+  const newExpected = {
+    persistence: newPersistence,
+    restartGeneration: 0,
+    hydrationGeneration: 0,
+    startedAt: remountedAttempt.startedAt,
+    stepId: "two",
+  };
+  const newCurrent = {
+    ...oldCurrent,
+    hydrationGeneration: 0,
+    persistence: newPersistence,
+  };
+  await ensureGuidedRecoveryCheckpointPersisted(
+    newPersistence,
+    runtimeId,
+    "two",
+    { marker: "remounted-provider" },
+    () => isCurrentGuidedRecoveryCheckpointAttempt(newExpected, newCurrent),
+  );
+  const checkpointBeforeOldRead = await server.loadRuntimeSnapshot(key, recoveryId);
+  assert.deepEqual(checkpointBeforeOldRead?.value, {
+    version: 1,
+    stepId: "two",
+    snapshot: { marker: "remounted-provider" },
+  });
+  assert.equal(recoverySaveCalls, 1, "valid remounted recovery must be saved");
+
+  if (!releaseOldRead) throw new Error("Old provider recovery read was not deferred");
+  releaseOldRead();
+  await oldPendingWrite;
+
+  // The repository CAS may reject the old write, but it must not even be enqueued.
+  assert.equal(recoverySaveCalls, 1, "unmounted provider must not enqueue a stale save");
+  assert.deepEqual(await server.loadRuntimeSnapshot(key, recoveryId), checkpointBeforeOldRead);
+  const persistedSession = await server.loadSession(key);
+  assert.equal(persistedSession?.revision, 1);
+  assert.equal(persistedSession?.value.startedAt, oldAttempt.startedAt);
+  assert.equal(persistedSession?.value.activeStepId, "two");
+  assert.deepEqual(persistedSession?.value.statuses, oldAttempt.statuses);
+  assert.equal(persistedSession?.value.finishedAt, null);
 });

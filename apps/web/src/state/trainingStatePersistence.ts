@@ -298,6 +298,42 @@ export function parseGuidedRecoveryCheckpoint(value: unknown): GuidedRecoveryChe
 }
 
 /**
+ * Shared with TrainingProvider so deferred recovery writes use the exact
+ * provider attempt predicate in deterministic persistence regressions.
+ */
+export interface GuidedRecoveryCheckpointAttemptIdentity {
+  readonly persistence: TrainingStatePersistence;
+  readonly restartGeneration: number;
+  readonly hydrationGeneration: number;
+  readonly startedAt: number;
+  readonly stepId: string;
+}
+
+export interface GuidedRecoveryCheckpointCurrentState {
+  readonly restartPending: boolean;
+  readonly restartGeneration: number;
+  readonly hydrationGeneration: number;
+  readonly persistence: TrainingStatePersistence | null;
+  readonly startedAt: number;
+  readonly activeStepId: string | null;
+  readonly replayStepId: string | null;
+}
+
+export function isCurrentGuidedRecoveryCheckpointAttempt(
+  expected: GuidedRecoveryCheckpointAttemptIdentity,
+  current: GuidedRecoveryCheckpointCurrentState,
+): boolean {
+  return (
+    !current.restartPending &&
+    current.restartGeneration === expected.restartGeneration &&
+    current.persistence === expected.persistence &&
+    current.startedAt === expected.startedAt &&
+    current.activeStepId === expected.stepId &&
+    !current.replayStepId
+  );
+}
+
+/**
  * Exact Guided recovery write path shared with the TrainingProvider callback.
  * This first extraction preserves the existing load-then-save ordering, including
  * the current same-step no-op and best-effort error handling.

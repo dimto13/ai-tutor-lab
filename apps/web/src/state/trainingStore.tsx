@@ -79,6 +79,7 @@ import {
   TrainingStatePersistence,
   ensureGuidedRecoveryCheckpointPersisted,
   guidedRecoveryCheckpointRuntimeId,
+  isCurrentGuidedRecoveryCheckpointAttempt,
   parseGuidedRecoveryCheckpoint,
   restartAfterRuntimeCleanup,
 } from "./trainingStatePersistence";
@@ -464,20 +465,28 @@ export function TrainingProvider({
       const step = scenario.steps.find((candidate) => candidate.id === stepId);
       if (!step?.recovery) return;
 
-      const attemptStartedAt = progressRef.current.startedAt;
-      const restartGeneration = restartGenerationRef.current;
+      const expectedAttempt = {
+        persistence,
+        restartGeneration: restartGenerationRef.current,
+        hydrationGeneration: hydrationGenerationRef.current,
+        startedAt: progressRef.current.startedAt,
+        stepId,
+      };
       await ensureGuidedRecoveryCheckpointPersisted(
         persistence,
         runtimeId,
         stepId,
         snapshot,
         () =>
-          !restartPendingRef.current &&
-          restartGenerationRef.current === restartGeneration &&
-          currentPersistenceRef.current === persistence &&
-          progressRef.current.startedAt === attemptStartedAt &&
-          progressRef.current.activeStepId === stepId &&
-          !guidedReplayStepIdRef.current,
+          isCurrentGuidedRecoveryCheckpointAttempt(expectedAttempt, {
+            restartPending: restartPendingRef.current,
+            restartGeneration: restartGenerationRef.current,
+            hydrationGeneration: hydrationGenerationRef.current,
+            persistence: currentPersistenceRef.current,
+            startedAt: progressRef.current.startedAt,
+            activeStepId: progressRef.current.activeStepId,
+            replayStepId: guidedReplayStepIdRef.current,
+          }),
       );
     },
     [mode, persistence, scenario, scenarioRuntimes],
