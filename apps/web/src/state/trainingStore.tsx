@@ -472,21 +472,16 @@ export function TrainingProvider({
         startedAt: progressRef.current.startedAt,
         stepId,
       };
-      await ensureGuidedRecoveryCheckpointPersisted(
-        persistence,
-        runtimeId,
-        stepId,
-        snapshot,
-        () =>
-          isCurrentGuidedRecoveryCheckpointAttempt(expectedAttempt, {
-            restartPending: restartPendingRef.current,
-            restartGeneration: restartGenerationRef.current,
-            hydrationGeneration: hydrationGenerationRef.current,
-            persistence: currentPersistenceRef.current,
-            startedAt: progressRef.current.startedAt,
-            activeStepId: progressRef.current.activeStepId,
-            replayStepId: guidedReplayStepIdRef.current,
-          }),
+      await ensureGuidedRecoveryCheckpointPersisted(persistence, runtimeId, stepId, snapshot, () =>
+        isCurrentGuidedRecoveryCheckpointAttempt(expectedAttempt, {
+          restartPending: restartPendingRef.current,
+          restartGeneration: restartGenerationRef.current,
+          hydrationGeneration: hydrationGenerationRef.current,
+          persistence: currentPersistenceRef.current,
+          startedAt: progressRef.current.startedAt,
+          activeStepId: progressRef.current.activeStepId,
+          replayStepId: guidedReplayStepIdRef.current,
+        }),
       );
     },
     [mode, persistence, scenario, scenarioRuntimes],
