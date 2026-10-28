@@ -14,12 +14,18 @@ Branch `deploy`.
 ```text
 Feature-Branch (Basis: main)
   -> Pull Request nach main
-  -> validate + e2e-training-modes gruen
+  -> validate + e2e-training-modes + e2e-production-artifact gruen
   -> Merge nach main
+  -> push-CI auf dem entstandenen main vollstaendig gruen
   -> manuelle Freigabe durch den Repository-Eigentuemer
      git push origin main:deploy
   -> AWS Amplify Deployment
 ```
+
+Die Trainings-Browserpruefung verteilt die vollstaendige Suite auf zwei isolierte Runner mit
+je einem Playwright-Worker und unveraendertem 20-Minuten-Joblimit. Das kanonische Gate
+`e2e-training-modes` wird erst nach beiden Shards ausgewertet und schlaegt auch bei abgebrochenen
+oder uebersprungenen Shards fehl. Ein einzelner gruener Shard ist keine Merge-Evidence.
 
 `deploy` ist ein Release-Zeiger, kein Entwicklungsbranch. Nach der einmaligen Konsolidierung
 werden dort keine eigenen Aenderungen entwickelt. KI-Agenten duerfen den Ref `deploy` nicht
