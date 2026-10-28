@@ -1,5 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectSignedIn } from "../helpers/sign-in";
+import {
+  activitySelector,
+  completedActivityFromResponse,
+  type CompletedActivity,
+} from "../helpers/completed-activity";
+
+const SCENARIO_ID = "artifact-preview-foundation.guided";
 
 interface TestCredentials {
   email: string;
@@ -83,31 +90,70 @@ async function completeGuidedTraining(page: Page): Promise<number> {
     await expect(completed).toHaveCount(0);
   }
 
+  return finishGuidedSteps(page);
+}
+
+async function finishGuidedSteps(page: Page): Promise<number> {
+  const currentStep = page.locator("#guided-current-step-title");
   for (let remaining = guidedSteps.length; remaining > 0; remaining -= 1) {
     const title = ((await currentStep.textContent()) ?? "").trim();
     const step = guidedSteps.find((candidate) => title.endsWith(candidate.title));
     expect(step, `unexpected guided step "${title}"`).toBeTruthy();
     await step!.action(page).click();
     if (step === guidedSteps[guidedSteps.length - 1]) break;
-    await expect(currentStep).not.toHaveText(title);
+    const next = guidedSteps[guidedSteps.indexOf(step!) + 1]!;
+    await expect(currentStep).toContainText(next.title);
   }
-
-  await expect(completed).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
   await expect(page.locator('[data-completion-save-failure="true"]')).toHaveCount(0);
   return serverConfirmedScore(page);
 }
 
-async function latestPersistedActivity(page: Page) {
-  const activity = page
-    .getByTestId("learning-activities")
-    .locator('li[data-session-id][data-scenario-id="artifact-preview-foundation.guided"]')
-    .first();
-  await expect(activity).toBeVisible();
+/** Observe the application's own authenticated read; never issue a separate GraphQL request. */
+async function reloadCompletion(page: Page): Promise<CompletedActivity> {
+  const loaded = page.waitForResponse((response) => {
+    try {
+      const body = response.request().postDataJSON() as {
+        query?: string;
+        variables?: { scenarioId?: string; mode?: string };
+      };
+      return (
+        body?.query?.includes("loadTrainingState") === true &&
+        body.variables?.scenarioId === SCENARIO_ID &&
+        body.variables.mode === "guided"
+      );
+    } catch {
+      return false;
+    }
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const response = await loaded;
+  expect(response.ok(), "the UI completion read must succeed").toBe(true);
+  const activity = completedActivityFromResponse(await response.json(), SCENARIO_ID);
+  await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
+  return activity;
+}
+
+async function expectPersistedActivity(
+  page: Page,
+  completed: CompletedActivity,
+  duration: string,
+): Promise<void> {
+  const activity = page.getByTestId("learning-activities").locator(activitySelector(completed));
+  // The owner/time index is eventually consistent. Refresh only this read until the exact
+  // completed attempt appears; never accept an old row or rerun a training to obtain green.
+  await expect
+    .poll(
+      async () => {
+        await page.reload({ waitUntil: "networkidle" });
+        await expect(page.getByRole("heading", { name: "Meine Trainings" })).toBeVisible();
+        return activity.count();
+      },
+      { message: "the just-completed attempt must appear in learning activity", timeout: 10000 },
+    )
+    .toBe(1);
   await expect(activity).toContainText("Guided");
-  await expect(activity).toContainText(/\d+ Min\./);
-  const sessionId = await activity.getAttribute("data-session-id");
-  expect(sessionId).toBeTruthy();
-  return sessionId as string;
+  await expect(activity).toContainText(duration);
 }
 
 test("completed Guided training appears once in learning activity and survives a full reload", async ({
@@ -116,26 +162,36 @@ test("completed Guided training appears once in learning activity and survives a
   test.setTimeout(180_000);
 
   await signIn(page, credentials("CLOUD_TEST"));
-  const awardedPoints = await completeGuidedTraining(page);
-
-  // The real product contract is completion save -> server score -> reload. A visible "Punkte"
-  // label is not acceptance evidence: after a full reload the completion screen and numeric
-  // server-confirmed score must both survive.
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
+  let awardedPoints = await completeGuidedTraining(page);
+  let completed = await reloadCompletion(page);
+  // Old attempts intentionally keep an unknown duration (#582). Complete that resumed attempt
+  // once, then explicitly start one new measured attempt through the real product UI.
+  if (completed.activeMs === null) {
+    const legacy = completed;
+    const duration = page
+      .locator("dt")
+      .filter({ hasText: /^Dauer$/ })
+      .locator("xpath=following-sibling::dd[1]");
+    await expect(duration).toHaveText("nicht erfasst");
+    await page.getByRole("button", { name: "Training erneut starten" }).click();
+    await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toHaveCount(0);
+    await expect(page.locator("#guided-current-step-title")).toContainText(guidedSteps[0]!.title);
+    awardedPoints = await finishGuidedSteps(page);
+    completed = await reloadCompletion(page);
+    expect(completed.startedAt).toBeGreaterThan(legacy.startedAt);
+  }
+  expect(completed.activeMs, "the measured attempt must have active learning time").not.toBeNull();
+  expect(completed.activeMs!).toBeGreaterThanOrEqual(0);
   await expect(page.locator('[data-completion-save-failure="true"]')).toHaveCount(0);
   expect(await serverConfirmedScore(page)).toBe(awardedPoints);
+  const durationValue = page
+    .locator("dt")
+    .filter({ hasText: /^Dauer$/ })
+    .locator("xpath=following-sibling::dd[1]");
+  await expect(durationValue).toHaveText(/^\d+ Min\.$/);
+  const duration = (await durationValue.textContent())!.trim();
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Meine Trainings" })).toBeVisible();
-  const sessionId = await latestPersistedActivity(page);
-
-  await page.reload({ waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Meine Trainings" })).toBeVisible();
-  const persistedSession = page
-    .getByTestId("learning-activities")
-    .locator(`li[data-session-id="${sessionId}"]`);
-  await expect(persistedSession).toHaveCount(1);
-  await expect(persistedSession).toContainText("Guided");
-  await expect(persistedSession).toContainText(/\d+ Min\./);
+  await expectPersistedActivity(page, completed, duration);
+  await expectPersistedActivity(page, completed, duration);
 });
