@@ -5,15 +5,19 @@ import {
   TrainingStateUnavailableError,
   createTrainingSession,
   completeTrainingStep,
+  createDefaultValidatorRegistry,
+  applyValidationResult,
   recordLastAction,
 } from "@ai-train-lab/training-engine";
 import type {
   Scenario,
+  TrainingEvent,
   TrainingStateKey,
   TrainingStateRepository,
 } from "@ai-train-lab/training-engine";
 import { LocalStorageTrainingStateRepository } from "../src/state/localStorageTrainingStateRepository.ts";
 import type { StorageLike } from "../src/state/localStorageTrainingStateRepository.ts";
+import { createArtifactPreviewRuntime } from "../src/runtime/artifactPreviewRuntime.ts";
 import { GuidedNavigationCoordinator } from "../src/state/guidedNavigationCoordinator.ts";
 import {
   TrainingStatePersistence,
@@ -1041,3 +1045,193 @@ test("an unmounted Guided provider cannot enqueue recovery writes after remount 
   assert.deepEqual(persistedSession?.value.statuses, oldAttempt.statuses);
   assert.equal(persistedSession?.value.finishedAt, null);
 });
+// #606 / release67: use the real artifact adapter and production persistence coordinator.
+// The old server response is captured before step 3 applies the revision, then released
+// after the actual adapter mutation has been saved. A stale restore must not undo it.
+test("late artifact runtime restore preserves applied revision and Guided verification (#606)", async () => {
+  const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+  const runtime = createArtifactPreviewRuntime();
+  const scenarioWithArtifactSteps: Scenario = {
+    ...scenario,
+    id: "artifact-preview-foundation.guided",
+    steps: [
+      "select-html-artifact",
+      "switch-to-source",
+      "apply-artifact-revision",
+      "verify-artifact",
+    ].map((id) => ({ ...scenario.steps[0]!, id })),
+  };
+  const artifactKey: TrainingStateKey = {
+    ...key,
+    scenarioId: scenarioWithArtifactSteps.id,
+  };
+  const baseArtifact = {
+    id: "summary-page",
+    type: "html" as const,
+    title: "Team-Übersicht",
+    html: "<section><p>Vorbereitung</p></section>",
+  };
+  const initialSnapshot = {
+    artifacts: [baseArtifact],
+    activeArtifactId: "summary-page",
+    viewMode: "preview",
+    revisions: [
+      {
+        id: "summary-page-v2",
+        artifactId: "summary-page",
+        label: "Freigabestatus ergänzen",
+        next: { ...baseArtifact, html: "<section><p>Freigabe bereit</p></section>" },
+      },
+    ],
+    appliedRevisionIds: [],
+    verifiedIds: [],
+  };
+  await runtime.restore(initialSnapshot);
+
+  let holdNextRead = false;
+  let signalReadStarted: (() => void) | undefined;
+  let releaseRead: (() => void) | undefined;
+  const readStarted = new Promise<void>((resolve) => {
+    signalReadStarted = resolve;
+  });
+  const delayedRepository: TrainingStateRepository = {
+    loadSession: (stateKey) => server.loadSession(stateKey),
+    saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
+    loadRuntimeSnapshot: async (stateKey, runtimeId) => {
+      const captured = await server.loadRuntimeSnapshot(stateKey, runtimeId);
+      if (runtimeId === runtime.id && holdNextRead) {
+        holdNextRead = false;
+        await new Promise<void>((resolve) => {
+          releaseRead = resolve;
+          signalReadStarted?.();
+        });
+      }
+      return captured;
+    },
+    saveRuntimeSnapshot: (stateKey, runtimeId, snapshot, options) =>
+      server.saveRuntimeSnapshot(stateKey, runtimeId, snapshot, options),
+    deleteRuntimeSnapshot: (stateKey, runtimeId, options) =>
+      server.deleteRuntimeSnapshot(stateKey, runtimeId, options),
+  };
+  const persistence = new TrainingStatePersistence(
+    delayedRepository,
+    artifactKey,
+    scenarioWithArtifactSteps,
+  );
+  const pendingWrites: Promise<void>[] = [];
+  const events: TrainingEvent[] = [];
+  runtime.subscribeState((state, reason) => {
+    if (reason === "mutation") {
+      pendingWrites.push(persistence.saveRuntimeSnapshot(runtime.id, state));
+    }
+  });
+  runtime.subscribe((event) => {
+    events.push(event);
+  });
+  const validator = createDefaultValidatorRegistry();
+  const revisionValidation = {
+    kind: "event",
+    type: "artifact.updated",
+    match: { artifactId: "summary-page", revisionId: "summary-page-v2" },
+  } as const;
+  const verificationValidation = {
+    kind: "event",
+    type: "artifact.verified",
+    match: {
+      artifactId: "summary-page",
+      artifactType: "html",
+      revisionId: "summary-page-v2",
+    },
+  } as const;
+
+  await persistence.loadRuntimeSnapshot(runtime.id);
+  await persistence.saveRuntimeSnapshot(runtime.id, await runtime.snapshot());
+  let progress = (await persistence.loadSession()).session;
+  progress = completeTrainingStep(progress, scenarioWithArtifactSteps, "select-html-artifact");
+  progress = completeTrainingStep(progress, scenarioWithArtifactSteps, "switch-to-source");
+  assert.equal(progress.activeStepId, "apply-artifact-revision");
+
+  holdNextRead = true;
+  const pendingRestore = persistence.loadRuntimeSnapshot(runtime.id);
+  await readStarted;
+  runtime.applyRevision("summary-page-v2");
+  const revisionEvent = events.at(-1);
+  assert.ok(revisionEvent);
+  const revisionResult = await validator.validate(revisionValidation, { event: revisionEvent });
+  assert.equal(revisionResult.outcome, "pass");
+  progress = applyValidationResult(
+    progress,
+    scenarioWithArtifactSteps,
+    "apply-artifact-revision",
+    revisionResult,
+  );
+  assert.equal(progress.activeStepId, "verify-artifact");
+  assert.equal(progress.finishedAt, null);
+  await persistence.saveSession(progress);
+  await Promise.all(pendingWrites);
+  assert.deepEqual(
+    (await server.loadRuntimeSnapshot(artifactKey, runtime.id))?.value,
+    await runtime.snapshot(),
+  );
+
+  if (!releaseRead) throw new Error("Pre-revision runtime load was not held");
+  releaseRead();
+  const recovered = await pendingRestore;
+  await runtime.restore(recovered);
+  assert.deepEqual(await runtime.query("artifact.appliedRevisionIds"), ["summary-page-v2"]);
+
+  runtime.verifyActiveArtifact();
+  const verificationEvent = events.at(-1);
+  assert.ok(verificationEvent);
+  assert.equal(
+    (verificationEvent.payload as Record<string, unknown>)["revisionId"],
+    "summary-page-v2",
+  );
+  const verificationResult = await validator.validate(verificationValidation, {
+    event: verificationEvent,
+  });
+  assert.equal(verificationResult.outcome, "pass");
+  const completed = applyValidationResult(
+    progress,
+    scenarioWithArtifactSteps,
+    "verify-artifact",
+    verificationResult,
+  );
+  assert.equal(completed.statuses["verify-artifact"], "COMPLETED");
+  assert.notEqual(completed.finishedAt, null);
+  await persistence.saveSession(completed);
+  assert.equal((await server.loadSession(artifactKey))?.value.finishedAt, completed.finishedAt);
+
+  // An already verified, intact revision must still produce an accepted real action.
+  runtime.verifyActiveArtifact();
+  const repeatedVerification = events.at(-1);
+  assert.ok(repeatedVerification);
+  assert.equal(
+    (await validator.validate(verificationValidation, { event: repeatedVerification })).outcome,
+    "pass",
+  );
+
+  // A missing revision is not an acceptable final action, even if the tool says verified.
+  await runtime.restore(initialSnapshot);
+  runtime.verifyActiveArtifact();
+  const missingRevisionEvent = events.at(-1);
+  assert.ok(missingRevisionEvent);
+  assert.equal(
+    (missingRevisionEvent.payload as Record<string, unknown>)["revisionId"],
+    null,
+  );
+  const missingRevisionResult = await validator.validate(verificationValidation, {
+    event: missingRevisionEvent,
+  });
+  assert.equal(missingRevisionResult.outcome, "near-miss");
+  const rejected = applyValidationResult(
+    progress,
+    scenarioWithArtifactSteps,
+    "verify-artifact",
+    missingRevisionResult,
+  );
+  assert.equal(rejected.activeStepId, "verify-artifact");
+  assert.equal(rejected.finishedAt, null);
+  assert.equal(rejected.statuses["verify-artifact"], "VALIDATION_FAILED");
+});
+
