@@ -1216,10 +1216,7 @@ test("late artifact runtime restore preserves applied revision and Guided verifi
   runtime.verifyActiveArtifact();
   const missingRevisionEvent = events.at(-1);
   assert.ok(missingRevisionEvent);
-  assert.equal(
-    (missingRevisionEvent.payload as Record<string, unknown>)["revisionId"],
-    null,
-  );
+  assert.equal((missingRevisionEvent.payload as Record<string, unknown>)["revisionId"], null);
   const missingRevisionResult = await validator.validate(verificationValidation, {
     event: missingRevisionEvent,
   });
@@ -1234,4 +1231,3 @@ test("late artifact runtime restore preserves applied revision and Guided verifi
   assert.equal(rejected.finishedAt, null);
   assert.equal(rejected.statuses["verify-artifact"], "VALIDATION_FAILED");
 });
-
