@@ -379,16 +379,52 @@ Lokale Baseline und Cloud-Ergebnis werden getrennt ausgewiesen; weder Screen noc
 Matrix ersetzt die in #575 geforderte semantische und authentifizierte UI-Abnahme.
 
 Nach expliziter Bestätigung speichert die App die Bugbeschreibung zuerst in der privaten Beta-Inbox.
-Erst danach ruft sie `createBetaFeedbackIssue(clientId)` auf. Die Funktion liest ausschließlich
+Ein ausgewählter Screenshot muss danach über `storeBetaFeedbackScreenshot` bestätigt sein, bevor
+`createBetaFeedbackIssue(clientId)` aufgerufen wird. Die Funktion liest ausschließlich
 den vom authentifizierten Nutzer und Mandanten bestimmten Inbox-Datensatz. Das Modell bekommt
 keine GitHub-Schreibrechte und darf keine Nummer erfinden. GitHub-Zugriff erfolgt nur serverseitig
 über das bereits vorhandene Secret `RUNTIME_INCIDENT_GITHUB_TOKEN` (Repository-limitiertes issues:write).
-Das öffentliche Triage-Issue enthält ausschließlich statischen Text und einen autorisierten
+Das interne Triage-Issue enthält ausschließlich statischen Text und einen autorisierten
 Szenario-/Moduswert aus dem veröffentlichten Katalog; Originaltext, freie Kontextfelder,
 Identitäten, Screenshots und Tokens werden nicht veröffentlicht. Ein opaker `feedback-ref` verbindet
 das Issue mit dem geschützten Inbox-Datensatz (`issueReference`/`issueNumber` im Admin-Envelope).
 Das Issue erhält M3, Epic-/Typ-/Prio-/Parked-Labels und wird dem Qualitäts-Epic zugeordnet.
 Die inhaltliche Triage geschieht weiterhin durch das Team, ausführliche Bündelung bleibt #148.
+
+### Meldungsreferenz und geschützter Screenshot (#611 / #615)
+
+Normale Nutzer erhalten eine kopierbare `feedback-ref` statt einer GitHub-Nummer oder eines Links
+auf das private Repository. Die Referenz entsteht serverseitig aus der stabilen Inbox-ID und steht
+unverändert im Issue, am Inbox-Datensatz und in der Quittung. Sie ist kein Zugriffscredential.
+Bestätigter Status setzt weiterhin echte GitHub-Zustellung und gespeicherte Zuordnung voraus;
+eine Inbox-Quittung allein erfüllt das Bug-Gate nicht. Bestehende Marker bleiben kompatibel.
+
+Beim Öffnen der Meldemaske wird die sichtbare Trainingsfläche synchron geklont, **bevor** Dialog
+oder Overlay erscheinen. Das Modell-Meldeangebot erhält dieselbe Aufnahme-/Vorschauoption inline.
+Nur eine begrenzte PNG-Rasterisierung wird übernommen, kein Desktop/anderes Fenster und kein
+offscreen liegender Seitenbereich. Eingaben, Codebereiche und markierte private Inhalte werden
+ausgeblendet. Vorschau und Entfernen sind vor dem Versand verfügbar; Abbruch überträgt nichts.
+Erst der bestätigte Versand lädt ein ausgewähltes Bild hoch. Aufnahmefehler erlauben Versand ohne
+Bild; ein fehlgeschlagener ausgewählter Upload stoppt die Issue-Erstellung und bleibt retryfähig.
+
+Der eigene `FeedbackAttachmentService`-Port hält Cloud-Typen aus UI/fachlicher Logik heraus.
+Der Infrastrukturadapter spricht ausschließlich authentifizierte AppSync-Operationen an.
+Die Lambda prüft PNG-Signatur, Struktur/CRCs, Pixel-/Dateigrenzen und begrenzte Dekompression.
+Maximal 192000 Byte PNG (1280×900) werden als Anhang am **selben** BetaFeedback-Datensatz gespeichert,
+also unterhalb des DynamoDB-Itemlimits und mit derselben TTL. Nach Ablauf wird der Abruf sofort
+verweigert; die bestehende TTL-Löschung entfernt Meldung und Bild gemeinsam. Kontolöschung erfasst
+nun ebenfalls den BetaFeedback-Datensatz. Uploads prüfen Nutzer/Mandant/TTL atomar und sind nach
+erstem Anhang unveränderlich; Wiederholung desselben PNG erzeugt keinen zweiten Anhang.
+
+Das Issue verlinkt eine Anmeldung mit begrenzter Referenz-Fortsetzung zur geschützten
+`/meldungen`-Ansicht. `readBetaFeedbackReport` erfordert die servergeprüfte Triage-Rolle:
+`role:tenant_admin` ausschließlich im eigenen Mandanten, `role:owner` für die Repository-Triage.
+Der Referenzindex liefert höchstens einen nicht abgelaufenen Datensatz. Lernende, fremde Mandanten,
+mehrdeutige oder abgelaufene Referenzen erhalten keine Meldungs-/Bilddaten. Rollenmitgliedschaft
+muss bereits genehmigt eingerichtet sein; die Funktion vergibt keine Rolle und kein Agent ersetzt
+die echte Identität. Bild und Originaltext bleiben außerhalb Git/GitHub; keine öffentlichen oder
+signierten Bild-URLs werden im Issue gespeichert. Die Anmeldung bewahrt nur eine syntaktisch
+gültige Meldungsreferenz und akzeptiert keine beliebige Redirect-URL.
 
 Ein atomarer Claim verhindert doppelte Issues bei Parallelaufrufen. Höchstens zehn neue Issues
 pro Minute über alle Nutzer hinweg dürfen den serverseitigen globalen Admission-Counter passieren;
@@ -400,8 +436,11 @@ Retry-Datensatz. Berechtigte Operatoren prüfen GitHub nach `feedback-ref`, bevo
 Claim manuell zurücksetzen. Keine erfundene Issue-Nummer und keine Rückstufung zu einer scheinbar
 erfolgreichen reinen Inbox-Meldung.
 
-Betriebsprüfung nach Owner-Deployment: echten Bug im authentifizierten Tutor bestätigen, echte
-Nummer/Link sehen, denselben Vorgang erneut prüfen (gleiche Nummer), Inbox-Zuordnung und Epic prüfen.
+Betriebsprüfung nach Owner-Deployment: echten Bug im authentifizierten Tutor bestätigen, PNG-Vorschau
+vorher prüfen, Meldungsreferenz kopieren, echtes internes Issue/Marker/Epic prüfen; denselben Vorgang
+erneut prüfen (gleiche Referenz). Als berechtigter Triage-Nutzer den Issue-Diagnoselink nach Anmeldung
+öffnen und tatsächliches Bild/Originalmeldung verifizieren; normaler Nutzer/fremder Mandant ohne
+Bildzugriff. Upload-/Issue-Ausfall, Abbruch, Entfernen, TTL und Kontolöschung gesondert prüfen.
 CloudWatch `/aws/lambda/<feedback-issue-Funktionsname>` und die technischen Relay-Logs zeigen
 Laufzeit-/Berechtigungsfehler; die Funktion protokolliert keine Nutzertexte. Gesunder Zustand:
 `status=created`, bestätigte Nummer/URL und dauerhaft gespeicherte Zuordnung. `pending`/`unavailable`

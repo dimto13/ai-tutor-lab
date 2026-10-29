@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/accessibility-regression";
+import { validateScreenshot } from "../../../../amplify/functions/feedback-issue/screenshot.js";
 
 const FEEDBACK_STORAGE_KEY = "ai-training-lab:feedback:v1";
 
@@ -66,7 +67,7 @@ test("Tutor trennt Lernfrage und explizite Problemmeldung mit strukturiertem Kon
   await expect(dialog).toContainText("Nutzer- und Mandantenzuordnung erfolgen serverseitig");
   await expect(
     dialog.getByRole("img", { name: "Vorschau des aufgenommenen Trainings-Screenshots" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
 
   await dialog
     .getByPlaceholder("Beschreibe kurz das Problem oder deinen Verbesserungsvorschlag.")
@@ -99,7 +100,10 @@ test("Tutor trennt Lernfrage und explizite Problemmeldung mit strukturiertem Kon
   expect(records[0]?.source).toBe("tutor");
   expect(records[0]?.kind).toBe("problem");
   expect(records[0]?.text).toContain("Workspace");
-  expect(records[0]?.screenshot).toBeUndefined();
+  expect(records[0]?.screenshot).toMatchObject({
+    mediaType: "image/png",
+    capturedArea: "training-surface",
+  });
   expect(records[0]?.context?.scenarioId).toBe("vscode-basics.guided");
   expect(records[0]?.context?.stepId).toBeTruthy();
   expect(records[0]?.context?.mode).toBe("guided");
@@ -243,7 +247,7 @@ test("Problemmeldung lässt sich abbrechen, ohne Feedback oder Training-State zu
   await expect(stepHeading).toHaveText(stepBeforeFeedback!);
 });
 
-test("Screenshot entsteht erst nach Consent, bleibt lokal und kann verworfen werden", async ({
+test("Screenshot wird vor dem Dialog als PNG vorbereitet und kann vor Versand entfernt werden", async ({
   page,
 }) => {
   await page.goto("/training/vscode-basics.guided");
@@ -258,16 +262,13 @@ test("Screenshot entsteht erst nach Consent, bleibt lokal und kann verworfen wer
   const preview = dialog.getByRole("img", {
     name: "Vorschau des aufgenommenen Trainings-Screenshots",
   });
-  await expect(preview).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Screenshot hinzufügen" }).click();
-  await expect(dialog).toContainText("Erst dieser Klick startet die Aufnahme");
-  await expect(preview).toHaveCount(0);
-  await expect.poll(async () => (await readFeedbackRecords(page)).length).toBe(0);
-
-  await dialog.getByRole("button", { name: "Screenshot jetzt aufnehmen" }).click();
   await expect(preview).toBeVisible();
-  await expect(preview).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
-  await expect(dialog).toContainText("nicht in der Beta-Inbox");
+  await expect.poll(async () => (await readFeedbackRecords(page)).length).toBe(0);
+  await expect(preview).toHaveAttribute("src", /^data:image\/png;base64,/);
+  const uploadedImage = validateScreenshot(await preview.getAttribute("src"));
+  expect(uploadedImage.width).toBeGreaterThan(0);
+  expect(uploadedImage.height).toBeGreaterThan(0);
+  await expect(dialog).toContainText("wird beim Senden beigefügt");
 
   await dialog.getByRole("button", { name: "Screenshot verwerfen" }).click();
   await expect(preview).toHaveCount(0);
@@ -276,6 +277,89 @@ test("Screenshot entsteht erst nach Consent, bleibt lokal und kann verworfen wer
   const records = (await readFeedbackRecords(page)) as Array<{ screenshot?: unknown }>;
   expect(records).toHaveLength(1);
   expect(records[0]?.screenshot).toBeUndefined();
+});
+
+test("Screenshot zeigt den Zustand vor dem Dialog ohne Overlay und ohne fremde Bildschirmbereiche", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/training/vscode-basics.guided");
+  await waitForTrainingReady(page);
+  await page.evaluate(() => {
+    const surface = document.querySelector('[data-platform-ui="guide"]')!.parentElement!;
+    const marker = document.createElement("div");
+    marker.style.cssText =
+      "position:absolute;left:160px;top:150px;width:60px;height:60px;background-color:rgb(255,0,255);z-index:999";
+    surface.append(marker);
+    const scroller = document.createElement("div");
+    scroller.style.cssText =
+      "position:absolute;left:240px;top:150px;width:60px;height:40px;overflow:auto;z-index:999";
+    const first = document.createElement("div");
+    first.style.cssText = "height:100px;background-color:rgb(1,2,3)";
+    const second = document.createElement("div");
+    second.style.cssText = "height:100px;background-color:rgb(4,5,6)";
+    scroller.append(first, second);
+    surface.append(scroller);
+    scroller.scrollTop = 100;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[role="dialog"]')) {
+        marker.style.backgroundColor = "rgb(0,255,255)";
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true });
+  });
+  await page.getByRole("button", { name: "Ich habe ein Problem" }).click();
+  const preview = page.getByRole("img", {
+    name: "Vorschau des aufgenommenen Trainings-Screenshots",
+  });
+  await expect(preview).toBeVisible();
+  const source = await preview.getAttribute("src");
+  const png = validateScreenshot(source);
+  expect(png.width).toBeLessThanOrEqual(1280);
+  expect(png.height).toBeLessThanOrEqual(900);
+  const pixels = await preview.evaluate(async (element) => {
+    const image = element as HTMLImageElement;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let before = 0;
+    let after = 0;
+    let scrolled = 0;
+    let hidden = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 255) before++;
+      if (data[i] === 0 && data[i + 1] === 255 && data[i + 2] === 255) after++;
+      if (data[i] === 4 && data[i + 1] === 5 && data[i + 2] === 6) scrolled++;
+      if (data[i] === 1 && data[i + 1] === 2 && data[i + 2] === 3) hidden++;
+    }
+    return { before, after, scrolled, hidden };
+  });
+  expect(pixels.before).toBeGreaterThan(500);
+  expect(pixels.after).toBe(0);
+  expect(pixels.scrolled).toBeGreaterThan(500);
+  expect(pixels.hidden).toBe(0);
+  await testInfo.attach("synthetic-pre-dialog-capture", {
+    body: Buffer.from(png.encoded, "base64"),
+    contentType: "image/png",
+  });
+  await expect.poll(async () => (await readFeedbackRecords(page)).length).toBe(0);
+});
+
+test("Diagnose-Link erhält seine Meldungsreferenz über die Anmeldung und zeigt ohne Berechtigung keine Daten", async ({
+  page,
+}) => {
+  const reference = `feedback-ref:${"a".repeat(64)}`;
+  await page.goto(`/anmelden?meldungsreferenz=${encodeURIComponent(reference)}`);
+  await expect(page).toHaveURL(new RegExp("/meldungen\\?referenz="));
+  await expect(page.getByRole("heading", { name: "Geschützte Meldung" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText(
+    "Meldung nicht verfügbar oder Zugriff nicht erlaubt",
+  );
+  await expect(page.getByRole("img")).toHaveCount(0);
 });
 
 test("Problem-Shortcut bleibt bei 320px per Tastatur und Reduced Motion zugänglich", async ({

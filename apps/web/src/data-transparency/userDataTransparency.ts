@@ -167,13 +167,16 @@ export function dataCategories(context: DataTransparencyContext): DataCategoryDe
       id: "feedback",
       title: "Produktfeedback",
       stored:
-        "Von dir ausdrücklich eingegebenes Feedback mit Angaben zur Übung, zum Schritt, zum Trainingsmodus und dem für die Fehleranalyse nötigen technischen Kontext.",
-      storage:
-        "Im Browserprofil, das du gerade verwendest; derzeit erfolgt kein automatischer Upload an einen Server.",
-      recipients:
-        "Nur Personen mit Zugriff auf dieses Browserprofil, solange du das Feedback nicht selbst exportierst. Das gespeicherte Feedback ist nicht fest mit deinem angemeldeten Konto verknüpft.",
-      retention:
-        "Bis du die Browserdaten löschst. Weil dieser Speicher nicht zuverlässig einer angemeldeten Person zugeordnet ist, wird er nicht automatisch in den Export deiner kontogebundenen Daten gemischt; der separate Feedback-Export bleibt verfügbar.",
+        "Deine bestätigte Meldung mit Übungs- und Fehlerkontext. Beim Öffnen einer Meldung entsteht lokal eine bereinigte Aufnahme der sichtbaren Trainingsfläche. Du kannst sie vor dem Senden entfernen; Eingabefelder werden ausgeblendet.",
+      storage: cloud
+        ? "Erst nach deinem bestätigten Versand werden Meldung und ausgewählter Screenshot in der geschützten Beta-Inbox deiner Organisation gespeichert. Eine zusätzliche lokale Kopie bleibt als Export- und Ausfallsicherung im Browserprofil."
+        : "Im Browserprofil des lokalen Entwicklungsmodus. Ohne erreichbare Beta-Inbox wird kein erfolgreicher Serverversand behauptet.",
+      recipients: cloud
+        ? "Berechtigte Personen zur Fehleranalyse. Das interne Issue enthält technischen Kontext und eine geschützte Diagnose-Verknüpfung; Originaltext und Bild werden nicht in das Repository kopiert."
+        : "Personen mit Zugriff auf dieses Browserprofil; der lokale Feedback-Export ist getrennt verfügbar.",
+      retention: cloud
+        ? `Meldung und Bild haben dieselbe organisationsabhängige Aufbewahrung${context.rawTelemetryRetentionDays !== null ? ` von ${context.rawTelemetryRetentionDays} Tagen` : "sfrist"}; nach Ablauf ist der Zugriff gesperrt und die serverseitige Löschung folgt automatisch. Die kontogebundene Löschung entfernt beides. Die lokale Kopie bleibt bis zum Löschen der Browserdaten bestehen.`
+        : "Bis zum Löschen der Browserdaten. Die lokale Kopie ist nicht zuverlässig einer angemeldeten Person zugeordnet und bleibt separat exportierbar.",
     },
     {
       id: "transient",

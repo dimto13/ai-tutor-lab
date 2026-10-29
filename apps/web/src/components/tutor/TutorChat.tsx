@@ -20,12 +20,18 @@ import { shouldApplyTutorResponse } from "@/tutor/tutorResponseScope";
 import { buildTutorLiveSnapshot } from "@/tutor/llm/tutorLiveSnapshot";
 import { useTutorContext } from "@/tutor/tutorContext";
 import { FeedbackCapture } from "@/components/feedback/FeedbackCapture";
+import { FeedbackReceipt } from "@/components/feedback/FeedbackReceipt";
+import { captureTrainingSurfaceScreenshot } from "@/lib/feedbackScreenshot";
+import type { FeedbackScreenshotAttachment } from "@/lib/feedbackStore";
 import { useFeedbackContext, viewportClass } from "@/components/feedback/useFeedbackContext";
 
 type OfferDelivery =
   { status: "sending" } | { status: "failed"; record: FeedbackRecord | null; error: string };
 
 interface ChatOffer extends TutorFeedbackOffer {
+  screenshot?: FeedbackScreenshotAttachment | undefined;
+  screenshotBusy?: boolean;
+  screenshotError?: boolean;
   /** The learner's own message, which is sent as it is or opens as the dialog draft. */
   sourceText: string;
   sourceId: number;
@@ -167,6 +173,13 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
         ...(issue ? { issue } : {}),
       },
     ]);
+    if (offer) {
+      patchOffer(id, { screenshotBusy: true });
+      void captureTrainingSurfaceScreenshot().then(
+        (screenshot) => patchOffer(id, { screenshot, screenshotBusy: false }),
+        () => patchOffer(id, { screenshotBusy: false, screenshotError: true }),
+      );
+    }
   };
 
   /** Only answered messages reach the model, so a report does not use up the history (#576). */
@@ -334,7 +347,8 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
   /** Sends the learner's message as it is, with the structured training context (#147). */
   const sendReport = async (message: Message) => {
     const offer = message.offer;
-    if (!offer || offer.resolved || offer.delivery?.status === "sending") return;
+    if (!offer || offer.resolved || offer.screenshotBusy || offer.delivery?.status === "sending")
+      return;
     const failedRecord = offer.delivery?.status === "failed" ? offer.delivery.record : null;
     patchOffer(message.id, { delivery: { status: "sending" } });
     const result = failedRecord
@@ -346,7 +360,7 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
             ...feedbackContext,
             runtime: { ...feedbackContext.runtime, viewportClass: viewportClass() },
           },
-          { kind: offer.kind },
+          { kind: offer.kind, screenshot: offer.screenshot ?? null },
         );
     if (!result.ok) {
       patchOffer(message.id, {
@@ -495,16 +509,7 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
                 }`}
               >
                 {message.text}
-                {message.issue ? (
-                  <a
-                    className="ml-1 underline"
-                    href={message.issue.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Issue #{message.issue.number} öffnen
-                  </a>
-                ) : null}
+                {message.issue ? <FeedbackReceipt issue={message.issue} /> : null}
               </p>
               {message.offer && !message.offer.resolved ? (
                 <TutorOfferActions
@@ -514,6 +519,7 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
                   onSend={() => void sendReport(message)}
                   onAnswer={() => void answerInstead(message)}
                   onSubmitted={(issue) => reportSubmitted(message, issue)}
+                  onRemoveScreenshot={() => patchOffer(message.id, { screenshot: undefined })}
                 />
               ) : null}
             </div>
@@ -572,6 +578,7 @@ function TutorOfferActions({
   onSend,
   onAnswer,
   onSubmitted,
+  onRemoveScreenshot,
 }: {
   offer: ChatOffer;
   disabled: boolean;
@@ -579,6 +586,7 @@ function TutorOfferActions({
   onSend: () => void;
   onAnswer: () => void;
   onSubmitted: (issue?: FeedbackIssueReference) => void;
+  onRemoveScreenshot: () => void;
 }) {
   const labels = OFFER_LABELS[offer.kind];
   const sending = offer.delivery?.status === "sending";
@@ -586,7 +594,7 @@ function TutorOfferActions({
   const sendButton = (
     <button
       type="button"
-      disabled={disabled || sending}
+      disabled={disabled || sending || offer.screenshotBusy}
       onClick={onSend}
       className="inline-flex items-center rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -608,6 +616,7 @@ function TutorOfferActions({
       compact
       initialText={offer.sourceText}
       initialKind={offer.kind}
+      initialScreenshot={offer.screenshot ?? null}
       onSubmitted={onSubmitted}
     />
   );
@@ -627,6 +636,35 @@ function TutorOfferActions({
   );
   return (
     <div data-testid="tutor-feedback-offer" className="mt-1.5">
+      <div data-feedback-capture-ui="true">
+        {offer.screenshotBusy ? (
+          <p role="status" className="text-xs">
+            Screenshot wird vorbereitet …
+          </p>
+        ) : null}
+        {offer.screenshot ? (
+          <figure className="mb-2">
+            <img
+              src={offer.screenshot.dataUrl}
+              alt="Vorschau des aufgenommenen Trainings-Screenshots"
+              className="max-h-28 max-w-full rounded border border-border"
+            />
+            <figcaption className="text-[10px] text-muted-foreground">
+              Screenshot wird beim Senden geschützt beigefügt.{" "}
+              <button
+                type="button"
+                disabled={sending || failed}
+                className="underline"
+                onClick={onRemoveScreenshot}
+              >
+                Screenshot entfernen
+              </button>
+            </figcaption>
+          </figure>
+        ) : offer.screenshotError ? (
+          <p className="text-xs">Screenshot nicht verfügbar; Versand ohne Bild möglich.</p>
+        ) : null}
+      </div>
       <div className="flex flex-wrap gap-1.5">
         {offer.clarify ? (
           <>
@@ -653,9 +691,9 @@ function TutorOfferActions({
       {!noticeAcknowledged ? (
         <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
           Gesendet werden deine Nachricht und der Trainingskontext (Szenario, Schritt, Modus) an die
-          geschützte Beta-Inbox. Bei Bugs wird ein öffentliches GitHub-Issue nur mit technischem
-          Kontext verknüpft; dein Meldungstext bleibt geschützt. Bitte keine personenbezogenen oder
-          vertraulichen Inhalte.
+          geschützte Beta-Inbox. Ein ausgewählter Screenshot wird beigefügt. Bei Bugs wird eine
+          interne Triage-Meldung verknüpft; dein Meldungstext bleibt geschützt. Bitte keine
+          personenbezogenen oder vertraulichen Inhalte.
         </p>
       ) : null}
     </div>

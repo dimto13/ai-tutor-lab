@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { DynamoDBClient, GetItemCommand, UpdateItemCommand } from "@aws-sdk/client-dynamodb";
 import catalog from "../../../content/scoring/scenario-score-catalog.json" with { type: "json" };
+import { readReport, storeScreenshot } from "./screenshot.js";
 
 const REPOSITORY = "dimto13/ai-tutor-lab";
 const MAX_ISSUES_PER_MINUTE = 10;
@@ -23,12 +24,13 @@ function subject(identity) {
   return { userId: identity.sub, tenantId: tenants[0] ?? `personal:${identity.sub}` };
 }
 
-function reference(number) {
+function reference(number, marker) {
   return Number.isSafeInteger(number) && number > 0
     ? {
         status: "created",
         issueNumber: number,
         issueUrl: `https://github.com/${REPOSITORY}/issues/${number}`,
+        reference: marker,
       }
     : null;
 }
@@ -45,8 +47,9 @@ export function publicFeedbackIssue(record, marker) {
       "## Bestätigte Fehlermeldung",
       "Ein Nutzer hat eine Problemmeldung im Tutor ausdrücklich zum Versand bestätigt.",
       context,
-      "Anzahl zugrunde liegender Meldungen: 1. Die Originalbeschreibung und technische Einzelheiten sind ausschließlich in der geschützten Beta-Inbox zugänglich. Dieses öffentliche Issue enthält keine Nutzertexte oder Identitäten.",
+      "Anzahl zugrunde liegender Meldungen: 1. Die Originalbeschreibung und technische Einzelheiten sind ausschließlich in der geschützten Beta-Inbox zugänglich. Dieses interne Issue enthält keine Nutzertexte oder Identitäten.",
       `Inbox-Zuordnung (nur für berechtigte Triage): ${marker}`,
+      `Geschützte Diagnose mit Originalmeldung und gegebenenfalls Screenshot: https://trainlabs.net/anmelden?meldungsreferenz=${encodeURIComponent(marker)}`,
       "## Triage",
       "Beschreibung in der geschützten Inbox prüfen, Fehler reproduzieren, dann priorisieren und zuordnen. Noch kein reproduzierter Defekt und keine automatische Implementierungsfreigabe.",
       `<!-- ${marker} -->`,
@@ -91,13 +94,26 @@ export function createFeedbackIssueHandler({
 
   return async (event) => {
     const caller = subject(event?.identity);
+    const operation = event?.info?.fieldName ?? event?.fieldName;
+    const table = env.FEEDBACK_TABLE_NAME;
+    if (operation === "readBetaFeedbackReport") {
+      return readReport(
+        {
+          send,
+          table,
+          caller,
+          now: now(),
+          groups: event.identity.groups ?? event.identity.claims?.["cognito:groups"] ?? [],
+        },
+        event.arguments?.reference,
+      );
+    }
     const clientId = event?.arguments?.clientId;
     if (typeof clientId !== "string" || !clientId || clientId.length > 256)
       throw new Error("Invalid feedback reference");
     const b64 = (value) => Buffer.from(value).toString("base64");
     const id = ["feedback:v1", b64(caller.tenantId), b64(caller.userId), b64(clientId)].join(".");
     const key = { id: { S: id } };
-    const table = env.FEEDBACK_TABLE_NAME;
     const { Item: record } = await send(
       new GetItemCommand({ TableName: table, Key: key, ConsistentRead: true }),
     );
@@ -108,13 +124,18 @@ export function createFeedbackIssueHandler({
       Number(record.expiresAtEpochSeconds?.N ?? 0) <= now() / 1000
     )
       throw new Error("Feedback unavailable");
+    const marker = `feedback-ref:${createHash("sha256").update(id).digest("hex")}`;
+    if (operation === "storeBetaFeedbackScreenshot")
+      return storeScreenshot(
+        { send, table, key, caller, marker, now: now() },
+        event.arguments.dataUrl,
+      );
     if (record.kind?.S !== "problem")
       return { status: "not_applicable", issueNumber: null, issueUrl: null };
-    const existing = reference(Number(record.issueNumber?.N));
+    const existing = reference(Number(record.issueNumber?.N), marker);
     if (existing) return existing;
     if (!env.FEEDBACK_GITHUB_TOKEN) return unavailable;
 
-    const marker = `feedback-ref:${createHash("sha256").update(id).digest("hex")}`;
     const save = async (issue) => {
       const number = issue.number;
       if (!Number.isSafeInteger(issue.id) || issue.id < 1)
@@ -151,7 +172,7 @@ export function createFeedbackIssueHandler({
           },
         }),
       );
-      return reference(number);
+      return reference(number, marker);
     };
 
     if (record.issueState?.S === "creating") {
@@ -163,7 +184,7 @@ export function createFeedbackIssueHandler({
             !issue.pull_request &&
             issue.body?.includes(`<!-- ${marker} -->`) &&
             issue.html_url === `https://github.com/${REPOSITORY}/issues/${issue.number}` &&
-            reference(issue.number),
+            reference(issue.number, marker),
         );
         return found ? await save(found) : pending;
       } catch {
@@ -223,7 +244,7 @@ export function createFeedbackIssueHandler({
         "POST",
         publicFeedbackIssue(record, marker),
       );
-      const verified = reference(issue.number);
+      const verified = reference(issue.number, marker);
       if (!verified || issue.html_url !== verified.issueUrl) return pending;
       return await save(issue);
     } catch (error) {

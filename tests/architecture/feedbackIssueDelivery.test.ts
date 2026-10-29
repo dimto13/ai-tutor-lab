@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import type { GetItemCommandInput, UpdateItemCommandInput } from "@aws-sdk/client-dynamodb";
 type DbInput = GetItemCommandInput & UpdateItemCommandInput;
 import {
@@ -12,6 +13,7 @@ const event = {
   arguments: { clientId: "report-id" },
 };
 const url = "https://github.com/dimto13/ai-tutor-lab/issues/123";
+const marker = `feedback-ref:${createHash("sha256").update("feedback:v1.YWNtZQ==.dXNlcg==.cmVwb3J0LWlk").digest("hex")}`;
 const record = () => ({
   userId: { S: "user" },
   tenantId: { S: "acme" },
@@ -95,7 +97,7 @@ function harness(
 
 test("confirmed durable bug returns the real issue number and retry reuses it", async () => {
   const h = harness();
-  const expected = { status: "created", issueNumber: 123, issueUrl: url };
+  const expected = { status: "created", issueNumber: 123, issueUrl: url, reference: marker };
   assert.deepEqual(await h.handler(event), expected);
   assert.deepEqual(await h.handler(event), expected);
   assert.deepEqual(h.counts(), { postCount: 1, parentCount: 1 });
@@ -113,7 +115,12 @@ test("concurrent requests claim the durable feedback once", async () => {
 test("ambiguous GitHub response reconciles by marker without a second creation", async () => {
   const h = harness({ ambiguous: true });
   assert.equal((await h.handler(event)).status, "pending");
-  assert.deepEqual(await h.handler(event), { status: "created", issueNumber: 123, issueUrl: url });
+  assert.deepEqual(await h.handler(event), {
+    status: "created",
+    issueNumber: 123,
+    issueUrl: url,
+    reference: marker,
+  });
   assert.equal(h.counts().postCount, 1);
 });
 

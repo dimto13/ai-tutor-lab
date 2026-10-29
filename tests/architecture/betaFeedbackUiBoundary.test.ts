@@ -17,7 +17,7 @@ test("feedback capture uses authenticated beta delivery while preserving local f
   assert.match(capture, /retryBetaFeedback/);
   assert.doesNotMatch(capture, /saveFeedbackRecord\(/);
   assert.match(capture, /Feedback an die Beta-Inbox gesendet/);
-  assert.match(capture, /Nutzer- und Mandantenzuordnung erfolgen serverseitig/);
+  assert.match(capture, /Nutzer- und\s+Mandantenzuordnung erfolgen\s+serverseitig/);
   assert.match(submission, /saveFeedbackRecord\(/);
   assert.match(submission, /return retryBetaFeedback\(record\)/);
 });
@@ -31,16 +31,21 @@ test("feedback retry reuses the same local record id instead of creating another
 
   assert.match(capture, /pendingRecord && pendingRecord\.text === normalizedText/);
   assert.match(capture, /await retryBetaFeedback\(pendingRecord\)/);
-  assert.match(submission, /submitBetaFeedback\(record\)/);
+  assert.match(submission, /submitInbox: submitBetaFeedback/);
   assert.ok(retryBody, "retryBetaFeedback implementation must be present");
   assert.doesNotMatch(retryBody, /saveFeedbackRecord\(/);
 });
 
-test("screenshots stay explicitly local and outside the server inbox payload", async () => {
+test("selected screenshot delivery precedes issue creation and failures preserve the retry record", async () => {
   const capture = await source(capturePath);
   const submission = await source(submissionPath);
+  const delivery = await source("apps/web/src/lib/feedbackDelivery.ts");
 
-  assert.match(capture, /Screenshot\s+bleibt ausschließlich lokal/);
-  assert.match(capture, /nicht an die\s+Beta-Inbox[\s\S]*übertragen/);
+  assert.match(capture, /Erst „Senden“ überträgt/);
+  assert.ok(
+    delivery.indexOf("await services.attachments.store(record)") <
+      delivery.indexOf("await services.createIssue(record)"),
+  );
+  assert.match(delivery, /Screenshot wurde noch nicht bestätigt/);
   assert.match(submission, /options: SaveFeedbackOptions/);
 });

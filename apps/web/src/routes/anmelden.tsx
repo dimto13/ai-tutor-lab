@@ -6,11 +6,17 @@ import { SignInPanel } from "@/auth/SignInPanel";
 
 interface AuthPageSearch {
   mode?: "registrieren";
+  meldungsreferenz?: string;
 }
 
 export const Route = createFileRoute("/anmelden")({
-  validateSearch: (search: Record<string, unknown>): AuthPageSearch =>
-    search["mode"] === "registrieren" ? { mode: "registrieren" } : {},
+  validateSearch: (search: Record<string, unknown>): AuthPageSearch => ({
+    ...(search["mode"] === "registrieren" ? { mode: "registrieren" as const } : {}),
+    ...(typeof search["meldungsreferenz"] === "string" &&
+    /^feedback-ref:[a-f0-9]{64}$/.test(search["meldungsreferenz"])
+      ? { meldungsreferenz: search["meldungsreferenz"] }
+      : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Anmelden – AI Training Lab" },
@@ -32,8 +38,14 @@ function SignInRoute() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    void navigate({ to: "/", replace: true });
-  }, [isAuthenticated, navigate]);
+    if (search.meldungsreferenz)
+      void navigate({
+        to: "/meldungen",
+        search: { referenz: search.meldungsreferenz },
+        replace: true,
+      });
+    else void navigate({ to: "/", replace: true });
+  }, [isAuthenticated, navigate, search.meldungsreferenz]);
 
   return <SignInPanel initialMode={search.mode === "registrieren" ? "register" : "sign-in"} />;
 }
