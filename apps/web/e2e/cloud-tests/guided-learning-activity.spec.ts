@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectSignedIn } from "../helpers/sign-in";
+import { artifactVerificationAction } from "../helpers/artifact-verification";
 import {
   activitySelector,
   completedActivityFromResponse,
@@ -66,7 +67,7 @@ const guidedSteps: readonly { title: string; action: (page: Page) => Locator }[]
   },
   {
     title: "Ergebnis aktiv verifizieren",
-    action: (page) => page.getByRole("button", { name: "Ergebnis geprüft", exact: true }),
+    action: artifactVerificationAction,
   },
 ];
 
