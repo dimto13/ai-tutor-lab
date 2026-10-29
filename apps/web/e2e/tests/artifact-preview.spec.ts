@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../fixtures/browser-error-guard";
+import { artifactVerificationAction } from "../helpers/artifact-verification";
 
 const scenarioUrl = "/training/artifact-preview-foundation.guided";
 const htmlWorkflowUrl = "/training/html-page-workflow.guided";
@@ -316,6 +317,40 @@ test("Artefakt-Vorschau: Schritte lassen sich abschließen, wenn das Werkzeug sc
   await expectGuidedStep(page, 3, "Deterministische Revision anwenden");
   await page.getByRole("button", { name: /^Freigabestatus ergänzen/ }).click();
   await expectGuidedStep(page, 4, "Ergebnis aktiv verifizieren");
-  await page.getByRole("button", { name: "Ergebnis geprüft", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? "null")?.value?.activeStepId,
+        sessionKey,
+      ),
+    )
+    .toBe("verify-artifact");
+  const sessionAtStepFour = await page.evaluate((key) => localStorage.getItem(key), sessionKey);
+  await artifactVerificationAction(page).click();
+  await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
+
+  const runtimeKey = sessionKey.replace(":state:v4", ":runtime:artifact-preview-simulator:v3");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) =>
+          JSON.parse(localStorage.getItem(key) ?? "null")?.value?.verifiedIds?.includes(
+            "summary-page",
+          ) === true,
+        runtimeKey,
+      ),
+    )
+    .toBe(true);
+  // Repeat the same real persistence mismatch for the final action: the session waits for
+  // verification, while the restored tool already displays its checked state.
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key!, value!),
+    [sessionKey, sessionAtStepFour],
+  );
+  await page.reload();
+  await waitForTrainingReady(page);
+  await expectGuidedStep(page, 4, "Ergebnis aktiv verifizieren");
+  await expect(page.locator('[data-highlight="artifact.preview.verify"]')).toHaveText("Geprüft");
+  await artifactVerificationAction(page).click();
   await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
 });
