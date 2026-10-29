@@ -150,6 +150,16 @@ test("global rate cap prevents GitHub calls and permits a safe later retry", asy
 test("identity, tenant, expiration and private inbox existence are enforced", async () => {
   const h = harness();
   await assert.rejects(h.handler({ ...event, identity: null }), /Unauthorized/);
+  for (const groups of ["role:owner", { includes: "not-a-function" }]) {
+    await assert.rejects(
+      h.handler({
+        ...event,
+        identity: { sub: "user", groups },
+        info: { fieldName: "readBetaFeedbackReport" },
+      }),
+      /Unauthorized/,
+    );
+  }
   await assert.rejects(
     h.handler({ ...event, identity: null, info: { fieldName: "readBetaFeedbackReport" } }),
     /Unauthorized/,
