@@ -1,6 +1,12 @@
 import { util } from "@aws-appsync/utils";
 
-const KNOWN_ROLE_GROUPS = ["role:learner", "role:author", "role:trainer", "role:tenant_admin"];
+const KNOWN_ROLE_GROUPS = [
+  "role:learner",
+  "role:author",
+  "role:trainer",
+  "role:tenant_admin",
+  "role:owner",
+];
 
 function caller(ctx) {
   const identity = ctx.identity;

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
+import { hasApplicationPermission } from "@/auth/roles";
 import { feedbackAttachments } from "@/adapters/feedbackAttachmentService";
 
 export const Route = createFileRoute("/meldungen")({
@@ -23,6 +24,9 @@ export const Route = createFileRoute("/meldungen")({
 function ProtectedFeedbackReport() {
   const { session, status } = useAuth();
   const { referenz } = Route.useSearch();
+  const canTriage =
+    status === "authenticated" &&
+    hasApplicationPermission(session?.identity.roles ?? [], "feedback.triage");
   const report = useQuery({
     queryKey: [
       "feedback-report",
@@ -32,7 +36,7 @@ function ProtectedFeedbackReport() {
       referenz,
     ],
     queryFn: () => feedbackAttachments.readReport(referenz),
-    enabled: status === "authenticated" && Boolean(referenz),
+    enabled: canTriage && Boolean(referenz),
     retry: false,
     gcTime: 0,
   });
@@ -45,6 +49,10 @@ function ProtectedFeedbackReport() {
       {!referenz ? (
         <p role="alert" className="mt-4">
           Öffne die Diagnose-Verknüpfung aus dem zugehörigen Issue.
+        </p>
+      ) : !canTriage ? (
+        <p role="alert" className="mt-4">
+          Meldung nicht verfügbar oder Zugriff nicht erlaubt.
         </p>
       ) : report.isPending ? (
         <p role="status" className="mt-4">

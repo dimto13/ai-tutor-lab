@@ -422,6 +422,10 @@ die Umgebung (Standard `https://trainlabs.net`); nur eine reine HTTPS-Origin ohn
 Pfad, Query oder Fragment wird akzeptiert. Fehlerhafte Konfiguration bleibt ohne Issue-Claim.
 `readBetaFeedbackReport` erfordert die servergeprüfte Triage-Rolle:
 `role:tenant_admin` ausschließlich im eigenen Mandanten, `role:owner` für die Repository-Triage.
+Die bereits im Backend verwendete Owner-Rolle ist als verwaltete Gruppe und eigene Anwendungsrolle
+registriert, damit ihre Anmeldung nicht an der Ablehnung unbekannter Rollen scheitert. Sie erhält
+`feedback.triage` und Trainingszugang, aber keine Mandantenverwaltung oder Autorenrechte.
+Die Gruppe wird keiner Person automatisch zugewiesen; unbekannte andere Rollen bleiben gesperrt.
 Der Referenzindex liefert höchstens einen nicht abgelaufenen Datensatz. Lernende, fremde Mandanten,
 mehrdeutige oder abgelaufene Referenzen erhalten keine Meldungs-/Bilddaten. Rollenmitgliedschaft
 muss bereits genehmigt eingerichtet sein; die Funktion vergibt keine Rolle und kein Agent ersetzt
