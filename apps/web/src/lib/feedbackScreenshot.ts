@@ -5,6 +5,13 @@ const MAX_CAPTURE_HEIGHT = 900;
 const CAPTURE_STYLE_PROPERTIES = [
   "display",
   "position",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "z-index",
+  "transform",
+  "transform-origin",
   "box-sizing",
   "width",
   "height",
@@ -18,12 +25,20 @@ const CAPTURE_STYLE_PROPERTIES = [
   "flex",
   "flex-direction",
   "flex-wrap",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
+  "order",
+  "align-self",
+  "justify-self",
   "align-items",
   "align-content",
   "justify-content",
   "grid-template-columns",
   "grid-template-rows",
   "grid-auto-flow",
+  "grid-column",
+  "grid-row",
   "overflow",
   "overflow-x",
   "overflow-y",
@@ -42,6 +57,9 @@ const CAPTURE_STYLE_PROPERTIES = [
   "text-align",
   "text-decoration",
   "text-transform",
+  "text-overflow",
+  "visibility",
+  "vertical-align",
   "white-space",
   "word-break",
   "overflow-wrap",
@@ -126,9 +144,11 @@ function sanitizeCaptureClone(root: HTMLElement): void {
     element.remove();
   });
 
-  root.querySelectorAll<HTMLElement>('[data-feedback-redact="true"]').forEach((element) => {
-    element.textContent = "Eingabe ausgeblendet";
-  });
+  root
+    .querySelectorAll<HTMLElement>('[data-feedback-redact="true"],[data-platform-ui="tutor-chat"]')
+    .forEach((element) => {
+      element.textContent = "Eingabe ausgeblendet";
+    });
 
   root
     .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")
