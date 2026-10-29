@@ -1137,9 +1137,14 @@ export function TrainingProvider({
 
         guidedArtifactRevisionPendingRef.current = true;
         try {
-          const nextProgress = applyValidationResult(current, scenario, stepId, result, now, {
-            countNearMiss: true,
-          });
+          const nextProgress = applyValidationResult(
+            recordLastAction(current, event.type),
+            scenario,
+            stepId,
+            result,
+            now,
+            { countNearMiss: true },
+          );
           const authoritative = await saveGuidedArtifactRevisionStep(
             persistence,
             runtime.id,
