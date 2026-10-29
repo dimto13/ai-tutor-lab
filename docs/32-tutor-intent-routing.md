@@ -417,7 +417,10 @@ nun ebenfalls den BetaFeedback-Datensatz. Uploads prüfen Nutzer/Mandant/TTL ato
 erstem Anhang unveränderlich; Wiederholung desselben PNG erzeugt keinen zweiten Anhang.
 
 Das Issue verlinkt eine Anmeldung mit begrenzter Referenz-Fortsetzung zur geschützten
-`/meldungen`-Ansicht. `readBetaFeedbackReport` erfordert die servergeprüfte Triage-Rolle:
+`/meldungen`-Ansicht. Die beim Backend-Build konfigurierbare `FEEDBACK_APP_ORIGIN` bestimmt
+die Umgebung (Standard `https://trainlabs.net`); nur eine reine HTTPS-Origin ohne Credentials,
+Pfad, Query oder Fragment wird akzeptiert. Fehlerhafte Konfiguration bleibt ohne Issue-Claim.
+`readBetaFeedbackReport` erfordert die servergeprüfte Triage-Rolle:
 `role:tenant_admin` ausschließlich im eigenen Mandanten, `role:owner` für die Repository-Triage.
 Der Referenzindex liefert höchstens einen nicht abgelaufenen Datensatz. Lernende, fremde Mandanten,
 mehrdeutige oder abgelaufene Referenzen erhalten keine Meldungs-/Bilddaten. Rollenmitgliedschaft

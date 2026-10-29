@@ -9,6 +9,22 @@ const scenarios = new Map(catalog.scenarios.map((scenario) => [scenario.id, scen
 const pending = { status: "pending", issueNumber: null, issueUrl: null };
 const unavailable = { status: "unavailable", issueNumber: null, issueUrl: null };
 
+function applicationOrigin(value = "https://trainlabs.net") {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      url.pathname === "/" &&
+      !url.search &&
+      !url.hash
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function subject(identity) {
   if (!identity || typeof identity.sub !== "string" || !identity.sub)
     throw new Error("Unauthorized");
@@ -36,7 +52,9 @@ function reference(number, marker) {
 }
 
 /** Only authored catalog values reach the public issue. No free text, identity or screenshot. */
-export function publicFeedbackIssue(record, marker) {
+export function publicFeedbackIssue(record, marker, origin = "https://trainlabs.net") {
+  const base = applicationOrigin(origin);
+  if (!base) throw new Error("Invalid feedback application origin");
   const scenario = scenarios.get(record.scenarioId?.S);
   const context = scenario
     ? `Szenario: ${scenario.id}\nModus: ${scenario.mode}`
@@ -49,7 +67,7 @@ export function publicFeedbackIssue(record, marker) {
       context,
       "Anzahl zugrunde liegender Meldungen: 1. Die Originalbeschreibung und technische Einzelheiten sind ausschließlich in der geschützten Beta-Inbox zugänglich. Dieses interne Issue enthält keine Nutzertexte oder Identitäten.",
       `Inbox-Zuordnung (nur für berechtigte Triage): ${marker}`,
-      `Geschützte Diagnose mit Originalmeldung und gegebenenfalls Screenshot: https://trainlabs.net/anmelden?meldungsreferenz=${encodeURIComponent(marker)}`,
+      `Geschützte Diagnose mit Originalmeldung und gegebenenfalls Screenshot: ${base}/anmelden?meldungsreferenz=${encodeURIComponent(marker)}`,
       "## Triage",
       "Beschreibung in der geschützten Inbox prüfen, Fehler reproduzieren, dann priorisieren und zuordnen. Noch kein reproduzierter Defekt und keine automatische Implementierungsfreigabe.",
       `<!-- ${marker} -->`,
@@ -135,6 +153,9 @@ export function createFeedbackIssueHandler({
     const existing = reference(Number(record.issueNumber?.N), marker);
     if (existing) return existing;
     if (!env.FEEDBACK_GITHUB_TOKEN) return unavailable;
+    const appOrigin = applicationOrigin(env.FEEDBACK_APP_ORIGIN);
+    // Reject bad deployment configuration before claiming or creating any issue.
+    if (!appOrigin) return unavailable;
 
     const save = async (issue) => {
       const number = issue.number;
@@ -242,7 +263,7 @@ export function createFeedbackIssueHandler({
       const issue = await github(
         `/repos/${REPOSITORY}/issues`,
         "POST",
-        publicFeedbackIssue(record, marker),
+        publicFeedbackIssue(record, marker, appOrigin),
       );
       const verified = reference(issue.number, marker);
       if (!verified || issue.html_url !== verified.issueUrl) return pending;

@@ -32,6 +32,7 @@ function harness(
     kind?: string;
     parentFails?: boolean;
     githubReject?: boolean;
+    origin?: string;
   } = {},
 ) {
   const stored: Record<string, { S?: string; N?: string }> = record();
@@ -45,6 +46,7 @@ function harness(
       FEEDBACK_TABLE_NAME: "feedback",
       FEEDBACK_ADMISSION_TABLE_NAME: "admission",
       FEEDBACK_GITHUB_TOKEN: options.token ?? "test-token",
+      FEEDBACK_APP_ORIGIN: options.origin ?? "https://trainlabs.net",
     },
     now: () => 100000,
     async send(command: { input: DbInput; constructor: { name: string } }) {
@@ -149,6 +151,10 @@ test("identity, tenant, expiration and private inbox existence are enforced", as
   const h = harness();
   await assert.rejects(h.handler({ ...event, identity: null }), /Unauthorized/);
   await assert.rejects(
+    h.handler({ ...event, identity: null, info: { fieldName: "readBetaFeedbackReport" } }),
+    /Unauthorized/,
+  );
+  await assert.rejects(
     h.handler({ ...event, identity: { sub: "user", groups: ["tenant:acme", "tenant:other"] } }),
     /Unauthorized/,
   );
@@ -193,4 +199,21 @@ test("definite GitHub creation rejection can recover without a stuck claim", asy
   options.githubReject = false;
   assert.equal((await h.handler(event)).status, "created");
   assert.equal(h.counts().postCount, 2);
+});
+
+test("diagnostic links use a validated deployment origin and reject configuration errors before claiming", async () => {
+  const issue = publicFeedbackIssue(record(), marker, "https://staging.example.org");
+  assert.match(issue.body, /https:\/\/staging\.example\.org\/anmelden\?meldungsreferenz=/);
+  assert.doesNotMatch(issue.body, /trainlabs\.net/);
+  for (const origin of [
+    "javascript:alert(1)",
+    "https://user:secret@example.org",
+    "https://example.org/other",
+    "https://example.org?token=secret",
+  ]) {
+    const h = harness({ origin });
+    assert.equal((await h.handler(event)).status, "unavailable");
+    assert.equal(h.stored["issueState"], undefined);
+    assert.equal(h.counts().postCount, 0);
+  }
 });
