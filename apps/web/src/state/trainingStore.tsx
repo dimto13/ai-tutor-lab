@@ -1138,7 +1138,7 @@ export function TrainingProvider({
         guidedArtifactRevisionPendingRef.current = true;
         try {
           const nextProgress = applyValidationResult(current, scenario, stepId, result, now, {
-            countNearMiss: event.type !== "file.updated",
+            countNearMiss: true,
           });
           const authoritative = await saveGuidedArtifactRevisionStep(
             persistence,
