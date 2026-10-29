@@ -1408,6 +1408,21 @@ test("cross-record Guided revision durability survives a delayed or rejected run
           assert.equal(verificationResult.outcome, "pass");
         }
 
+        const resumedProgress = applyValidationResult(
+          progress,
+          artifactScenario,
+          "verify-artifact",
+          verificationResult,
+        );
+        if (writeMode === "rejected") {
+          assert.equal(resumedProgress.activeStepId, "verify-artifact");
+          assert.equal(resumedProgress.statuses["verify-artifact"], "VALIDATION_FAILED");
+          assert.equal(resumedProgress.finishedAt, null);
+        } else {
+          assert.equal(resumedProgress.statuses["verify-artifact"], "COMPLETED");
+          assert.notEqual(resumedProgress.finishedAt, null);
+        }
+
         // Expected invariant: a durable step-4 session must remain verifiable
         // after remount. This intentionally fails for the rejected write until
         // a separately authorized atomicity/ordering fix exists.
