@@ -1157,7 +1157,8 @@ export function TrainingProvider({
           ) {
             setFeedback({
               kind: "error",
-              message: "Der Lernfortschritt wurde zwischenzeitlich geändert. Prüfe den Schritt erneut.",
+              message:
+                "Der Lernfortschritt wurde zwischenzeitlich geändert. Prüfe den Schritt erneut.",
             });
             return;
           }
