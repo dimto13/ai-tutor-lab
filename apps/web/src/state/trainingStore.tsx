@@ -82,6 +82,7 @@ import {
   isCurrentGuidedRecoveryCheckpointAttempt,
   parseGuidedRecoveryCheckpoint,
   restartAfterRuntimeCleanup,
+  saveGuidedArtifactRevisionStep,
 } from "./trainingStatePersistence";
 
 const CHALLENGE_TIMEOUT_MESSAGE =
@@ -314,6 +315,7 @@ export function TrainingProvider({
   const guidedNavigationBusyRef = useRef(false);
   const restartPendingRef = useRef(false);
   const restartGenerationRef = useRef(0);
+  const guidedArtifactRevisionPendingRef = useRef(false);
   progressRef.current = progress;
   guidedReplayStepIdRef.current = guidedReplayStepId;
 
@@ -1100,6 +1102,81 @@ export function TrainingProvider({
           }),
         );
 
+      if (mode === "guided" && event.type === "artifact.updated" && result.outcome === "pass") {
+        // ArtifactPreviewPanel enqueues the snapshot before emitting artifact.updated.
+        // Do not persist step 4 until that exact applied revision is durably readable.
+        if (guidedArtifactRevisionPendingRef.current) return;
+        const artifactId = payload["artifactId"];
+        const revisionId = payload["revisionId"];
+        const runtime = scenarioRuntimes.find((candidate) => candidate.id === event.source);
+        if (
+          !persistence ||
+          !runtime ||
+          typeof artifactId !== "string" ||
+          typeof revisionId !== "string"
+        ) {
+          setFeedback({
+            kind: "error",
+            message: "Die Artefaktänderung konnte nicht gespeichert werden. Versuche es erneut.",
+          });
+          return;
+        }
+
+        const startedAt = current.startedAt;
+        const hydrationGeneration = hydrationGenerationRef.current;
+        const restartGeneration = restartGenerationRef.current;
+        const isCurrentAttempt = () =>
+          !restartPendingRef.current &&
+          hydrationGenerationRef.current === hydrationGeneration &&
+          restartGenerationRef.current === restartGeneration &&
+          currentPersistenceRef.current === persistence &&
+          progressRef.current.startedAt === startedAt &&
+          progressRef.current.activeStepId === stepId &&
+          !guidedReplayStepIdRef.current;
+        if (!isCurrentAttempt()) return;
+
+        guidedArtifactRevisionPendingRef.current = true;
+        try {
+          const nextProgress = applyValidationResult(current, scenario, stepId, result, now, {
+            countNearMiss: event.type !== "file.updated",
+          });
+          const authoritative = await saveGuidedArtifactRevisionStep(
+            persistence,
+            runtime.id,
+            artifactId,
+            revisionId,
+            nextProgress,
+            isCurrentAttempt,
+          );
+          if (!isCurrentAttempt()) return;
+          const savedProgress = authoritative ?? nextProgress;
+          setProgress(savedProgress);
+          if (
+            savedProgress.startedAt !== startedAt ||
+            savedProgress.activeStepId !== nextProgress.activeStepId
+          ) {
+            setFeedback({
+              kind: "error",
+              message: "Der Lernfortschritt wurde zwischenzeitlich geändert. Prüfe den Schritt erneut.",
+            });
+            return;
+          }
+          setVisibleHelpLevel(0);
+          setStateRecovery(null);
+          setFeedback({ kind: "success", message: step.successMessage });
+        } catch {
+          if (!isCurrentAttempt()) return;
+          setFeedback({
+            kind: "error",
+            message:
+              "Die Artefaktänderung wurde nicht dauerhaft gespeichert. Wende die Revision erneut an.",
+          });
+        } finally {
+          guidedArtifactRevisionPendingRef.current = false;
+        }
+        return;
+      }
+
       if (result.outcome === "pass") {
         applyResult(result);
         setVisibleHelpLevel(0);
@@ -1126,7 +1203,7 @@ export function TrainingProvider({
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe();
     };
-  }, [scenario, scenarioRuntimes, mode, markChallengeTimedOut, finishGuidedReplay]);
+  }, [scenario, scenarioRuntimes, mode, persistence, markChallengeTimedOut, finishGuidedReplay]);
 
   useEffect(() => {
     if (feedback?.kind !== "success") return;

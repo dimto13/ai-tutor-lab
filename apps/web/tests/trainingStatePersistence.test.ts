@@ -25,6 +25,7 @@ import {
   guidedRecoveryCheckpointRuntimeId,
   isCurrentGuidedRecoveryCheckpointAttempt,
   restartAfterRuntimeCleanup,
+  saveGuidedArtifactRevisionStep,
 } from "../src/state/trainingStatePersistence.ts";
 
 class MemoryStorage implements StorageLike {
@@ -1233,10 +1234,9 @@ test("late artifact runtime restore preserves applied revision and Guided verifi
 });
 
 /**
- * #606: The provider intentionally fire-and-forgets runtime snapshot writes while
- * the Guided progress effect saves the session on a separate write chain.
- * Hold and reject the real repository operation, not a copied persistence helper.
- * A durable step-4 session without its applied revision cannot pass a remount.
+ * #606: The panel queues runtime writes before emitting artifact.updated.
+ * Exercise the exact production Guided commit helper while holding/rejecting
+ * that real repository write. A step-4 session must not become durable first.
  */
 test("cross-record Guided revision durability survives a delayed or rejected runtime write (#606)", async (t) => {
   for (const writeMode of ["rejected", "durable"] as const) {
@@ -1367,14 +1367,24 @@ test("cross-record Guided revision durability survives a delayed or rejected run
       );
       assert.equal(progress.activeStepId, "verify-artifact");
 
+      // The same helper invoked by TrainingProvider must wait for the panel's
+      // runtime write and reject a step-4 session if the revision is not durable.
+      const saveAttempt = saveGuidedArtifactRevisionStep(
+        persistence,
+        runtime.id,
+        artifact.id,
+        "summary-page-v2",
+        progress,
+        () => true,
+      );
       try {
-        // The session write is independent of the held runtime write.
-        await persistence.saveSession(progress);
         const sessionWhileHeld = await server.loadSession(artifactKey);
         const runtimeWhileHeld = await server.loadRuntimeSnapshot(artifactKey, runtime.id);
-        assert.equal(sessionWhileHeld?.value.activeStepId, "verify-artifact");
-        assert.equal(sessionWhileHeld?.value.startedAt, startedAt);
-        assert.equal(sessionWhileHeld?.value.finishedAt, null);
+        assert.equal(
+          sessionWhileHeld?.value.activeStepId,
+          "apply-artifact-revision",
+          "step 4 must not commit before its runtime revision is durable",
+        );
         if (writeMode === "rejected") {
           assert.deepEqual(
             (runtimeWhileHeld?.value as { appliedRevisionIds: string[] }).appliedRevisionIds,
@@ -1382,8 +1392,19 @@ test("cross-record Guided revision durability survives a delayed or rejected run
             "the held runtime write must not be mistaken for a durable revision",
           );
           releaseRevisionWrite?.();
+          await assert.rejects(saveAttempt, /not durably persisted/);
           await Promise.all(pendingWrites);
+        } else {
+          await saveAttempt;
         }
+
+        const durableSession = await server.loadSession(artifactKey);
+        assert.equal(
+          durableSession?.value.activeStepId,
+          writeMode === "rejected" ? "apply-artifact-revision" : "verify-artifact",
+        );
+        assert.equal(durableSession?.value.startedAt, startedAt);
+        assert.equal(durableSession?.value.finishedAt, null);
 
         const persistedRuntime = await server.loadRuntimeSnapshot(artifactKey, runtime.id);
         assert.ok(persistedRuntime);
@@ -1400,34 +1421,28 @@ test("cross-record Guided revision durability survives a delayed or rejected run
         if (writeMode === "rejected") {
           assert.equal((verificationEvent.payload as Record<string, unknown>)["revisionId"], null);
           assert.equal(verificationResult.outcome, "near-miss");
+          const resumedProgress = (await persistence.loadSession()).session;
+          assert.equal(resumedProgress.activeStepId, "apply-artifact-revision");
+          assert.notEqual(resumedProgress.statuses["verify-artifact"], "COMPLETED");
+          assert.equal(resumedProgress.finishedAt, null);
         } else {
           assert.equal(
             (verificationEvent.payload as Record<string, unknown>)["revisionId"],
             "summary-page-v2",
           );
           assert.equal(verificationResult.outcome, "pass");
-        }
-
-        const resumedProgress = applyValidationResult(
-          progress,
-          artifactScenario,
-          "verify-artifact",
-          verificationResult,
-        );
-        if (writeMode === "rejected") {
-          assert.equal(resumedProgress.activeStepId, "verify-artifact");
-          assert.equal(resumedProgress.statuses["verify-artifact"], "VALIDATION_FAILED");
-          assert.equal(resumedProgress.finishedAt, null);
-        } else {
+          const resumedProgress = applyValidationResult(
+            progress,
+            artifactScenario,
+            "verify-artifact",
+            verificationResult,
+          );
           assert.equal(resumedProgress.statuses["verify-artifact"], "COMPLETED");
           assert.notEqual(resumedProgress.finishedAt, null);
         }
 
-        // Expected invariant: a durable step-4 session must remain verifiable
-        // after remount. This intentionally fails for the rejected write until
-        // a separately authorized atomicity/ordering fix exists.
         assert.ok(
-          sessionWhileHeld?.value.activeStepId !== "verify-artifact" ||
+          durableSession?.value.activeStepId !== "verify-artifact" ||
             verificationResult.outcome === "pass",
           "Guided step 4 was saved without its required durable artifact revision",
         );

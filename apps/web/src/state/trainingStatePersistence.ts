@@ -268,6 +268,42 @@ export class TrainingStatePersistence {
   }
 }
 
+/**
+ * A Guided artifact.updated transition is committed only after the runtime
+ * snapshot carrying the applied revision is durably readable. The runtime
+ * writer is enqueued synchronously by the artifact panel before it emits the
+ * event, so loadRuntimeSnapshot waits for that per-runtime write chain.
+ *
+ * This is ordering, not a cross-record transaction: a failed snapshot write
+ * leaves the previous Guided step retryable instead of persisting step 4.
+ */
+export async function saveGuidedArtifactRevisionStep(
+  persistence: TrainingStatePersistence,
+  runtimeId: string,
+  artifactId: string,
+  revisionId: string,
+  progressedSession: TrainingSession,
+  isCurrentAttempt: () => boolean,
+): Promise<TrainingSession | null> {
+  const snapshot = await persistence.loadRuntimeSnapshot(runtimeId);
+  const state = snapshot as {
+    activeArtifactId?: unknown;
+    appliedRevisionIds?: unknown;
+  } | null;
+  if (
+    !state ||
+    state.activeArtifactId !== artifactId ||
+    !Array.isArray(state.appliedRevisionIds) ||
+    !state.appliedRevisionIds.includes(revisionId)
+  ) {
+    throw new Error("Applied artifact revision is not durably persisted");
+  }
+  if (!isCurrentAttempt()) {
+    throw new Error("Guided attempt changed before artifact revision could be saved");
+  }
+  return persistence.saveSession(progressedSession);
+}
+
 const GUIDED_RECOVERY_CHECKPOINT_VERSION = 1 as const;
 
 interface GuidedRecoveryCheckpoint {
