@@ -1231,3 +1231,207 @@ test("late artifact runtime restore preserves applied revision and Guided verifi
   assert.equal(rejected.finishedAt, null);
   assert.equal(rejected.statuses["verify-artifact"], "VALIDATION_FAILED");
 });
+
+/**
+ * #606: The provider intentionally fire-and-forgets runtime snapshot writes while
+ * the Guided progress effect saves the session on a separate write chain.
+ * Hold and reject the real repository operation, not a copied persistence helper.
+ * A durable step-4 session without its applied revision cannot pass a remount.
+ */
+test("cross-record Guided revision durability survives a delayed or rejected runtime write (#606)", async (t) => {
+  for (const writeMode of ["rejected", "durable"] as const) {
+    await t.test(`${writeMode} runtime write`, async () => {
+      const server = new LocalStorageTrainingStateRepository(new MemoryStorage());
+      const runtime = createArtifactPreviewRuntime();
+      const artifactScenario: Scenario = {
+        ...scenario,
+        id: "artifact-preview-foundation.guided",
+        steps: [
+          "select-html-artifact",
+          "switch-to-source",
+          "apply-artifact-revision",
+          "verify-artifact",
+        ].map((id) => ({ ...scenario.steps[0]!, id })),
+      };
+      const artifactKey: TrainingStateKey = {
+        ...key,
+        scenarioId: artifactScenario.id,
+      };
+      const artifact = {
+        id: "summary-page",
+        type: "html" as const,
+        title: "Team-Übersicht",
+        html: "<section><p>Vorbereitung</p></section>",
+      };
+      const initialSnapshot = {
+        artifacts: [artifact],
+        activeArtifactId: artifact.id,
+        viewMode: "preview" as const,
+        revisions: [
+          {
+            id: "summary-page-v2",
+            artifactId: artifact.id,
+            label: "Freigabestatus ergänzen",
+            next: { ...artifact, html: "<section><p>Freigabe bereit</p></section>" },
+          },
+        ],
+        appliedRevisionIds: [] as string[],
+        verifiedIds: [] as string[],
+      };
+
+      let releaseRevisionWrite: (() => void) | undefined;
+      let signalRevisionWriteStarted: (() => void) | undefined;
+      const revisionWriteStarted = new Promise<void>((resolve) => {
+        signalRevisionWriteStarted = resolve;
+      });
+      let rejectRevisionWrite = writeMode === "rejected";
+      const repository: TrainingStateRepository = {
+        loadSession: (stateKey) => server.loadSession(stateKey),
+        saveSession: (stateKey, session, options) =>
+          server.saveSession(stateKey, session, options),
+        loadRuntimeSnapshot: (stateKey, runtimeId) =>
+          server.loadRuntimeSnapshot(stateKey, runtimeId),
+        saveRuntimeSnapshot: async (stateKey, runtimeId, snapshot, options) => {
+          const revisionIds = (snapshot as { appliedRevisionIds?: string[] })
+            .appliedRevisionIds;
+          if (
+            runtimeId === runtime.id &&
+            revisionIds?.includes("summary-page-v2") &&
+            rejectRevisionWrite
+          ) {
+            rejectRevisionWrite = false;
+            await new Promise<void>((resolve) => {
+              releaseRevisionWrite = resolve;
+              signalRevisionWriteStarted?.();
+            });
+            throw new Error("Injected rejected artifact snapshot write");
+          }
+          return server.saveRuntimeSnapshot(stateKey, runtimeId, snapshot, options);
+        },
+        deleteRuntimeSnapshot: (stateKey, runtimeId, options) =>
+          server.deleteRuntimeSnapshot(stateKey, runtimeId, options),
+      };
+      const persistence = new TrainingStatePersistence(
+        repository,
+        artifactKey,
+        artifactScenario,
+      );
+      await runtime.restore(initialSnapshot);
+      await persistence.loadRuntimeSnapshot(runtime.id);
+      await persistence.saveRuntimeSnapshot(runtime.id, await runtime.snapshot());
+
+      // This is an already-restored attempt at Guided step 3, not a new session.
+      let progress = (await persistence.loadSession()).session;
+      progress = completeTrainingStep(progress, artifactScenario, "select-html-artifact");
+      progress = completeTrainingStep(progress, artifactScenario, "switch-to-source");
+      assert.equal(progress.activeStepId, "apply-artifact-revision");
+      await persistence.saveSession(progress);
+      const startedAt = progress.startedAt;
+
+      const pendingWrites: Promise<void>[] = [];
+      runtime.subscribeState((state, reason) => {
+        if (reason === "mutation") {
+          // The production TrainingProvider callback also deliberately swallows
+          // a failed runtime write; the coordinator and adapter remain real.
+          pendingWrites.push(
+            persistence.saveRuntimeSnapshot(runtime.id, state).catch(() => undefined),
+          );
+        }
+      });
+      const events: TrainingEvent[] = [];
+      runtime.subscribe((event) => events.push(event));
+      const validator = createDefaultValidatorRegistry();
+      const revisionValidation = {
+        kind: "event",
+        type: "artifact.updated",
+        match: { artifactId: artifact.id, revisionId: "summary-page-v2" },
+      } as const;
+      const verificationValidation = {
+        kind: "event",
+        type: "artifact.verified",
+        match: {
+          artifactId: artifact.id,
+          artifactType: "html",
+          revisionId: "summary-page-v2",
+        },
+      } as const;
+
+      runtime.applyRevision("summary-page-v2");
+      if (writeMode === "rejected") await revisionWriteStarted;
+      else await Promise.all(pendingWrites);
+      const revisionEvent = events.at(-1);
+      assert.ok(revisionEvent);
+      const revisionResult = await validator.validate(revisionValidation, {
+        event: revisionEvent,
+      });
+      assert.equal(revisionResult.outcome, "pass");
+      progress = applyValidationResult(
+        progress,
+        artifactScenario,
+        "apply-artifact-revision",
+        revisionResult,
+      );
+      assert.equal(progress.activeStepId, "verify-artifact");
+
+      try {
+        // The session write is independent of the held runtime write.
+        await persistence.saveSession(progress);
+        const sessionWhileHeld = await server.loadSession(artifactKey);
+        const runtimeWhileHeld = await server.loadRuntimeSnapshot(
+          artifactKey,
+          runtime.id,
+        );
+        assert.equal(sessionWhileHeld?.value.activeStepId, "verify-artifact");
+        assert.equal(sessionWhileHeld?.value.startedAt, startedAt);
+        assert.equal(sessionWhileHeld?.value.finishedAt, null);
+        if (writeMode === "rejected") {
+          assert.deepEqual(
+            (runtimeWhileHeld?.value as { appliedRevisionIds: string[] }).appliedRevisionIds,
+            [],
+            "the held runtime write must not be mistaken for a durable revision",
+          );
+          releaseRevisionWrite?.();
+          await Promise.all(pendingWrites);
+        }
+
+        const persistedRuntime = await server.loadRuntimeSnapshot(artifactKey, runtime.id);
+        assert.ok(persistedRuntime);
+        const resumed = createArtifactPreviewRuntime();
+        const resumedEvents: TrainingEvent[] = [];
+        resumed.subscribe((event) => resumedEvents.push(event));
+        await resumed.restore(persistedRuntime.value);
+        resumed.verifyActiveArtifact();
+        const verificationEvent = resumedEvents.at(-1);
+        assert.ok(verificationEvent);
+        const verificationResult = await validator.validate(verificationValidation, {
+          event: verificationEvent,
+        });
+        if (writeMode === "rejected") {
+          assert.equal(
+            (verificationEvent.payload as Record<string, unknown>)["revisionId"],
+            null,
+          );
+          assert.equal(verificationResult.outcome, "near-miss");
+        } else {
+          assert.equal(
+            (verificationEvent.payload as Record<string, unknown>)["revisionId"],
+            "summary-page-v2",
+          );
+          assert.equal(verificationResult.outcome, "pass");
+        }
+
+        // Expected invariant: a durable step-4 session must remain verifiable
+        // after remount. This intentionally fails for the rejected write until
+        // a separately authorized atomicity/ordering fix exists.
+        assert.ok(
+          sessionWhileHeld?.value.activeStepId !== "verify-artifact" ||
+            verificationResult.outcome === "pass",
+          "Guided step 4 was saved without its required durable artifact revision",
+        );
+      } finally {
+        releaseRevisionWrite?.();
+        await Promise.all(pendingWrites);
+      }
+    });
+  }
+});
