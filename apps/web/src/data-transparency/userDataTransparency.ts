@@ -170,10 +170,10 @@ export function dataCategories(context: DataTransparencyContext): DataCategoryDe
         "Deine bestätigte Meldung mit Übungs- und Fehlerkontext. Beim Öffnen einer Meldung entsteht lokal eine bereinigte Aufnahme der sichtbaren Trainingsfläche. Du kannst sie vor dem Senden entfernen; Eingabefelder werden ausgeblendet.",
       storage: cloud
         ? "Erst nach deinem bestätigten Versand werden Meldung und ausgewählter Screenshot in der geschützten Beta-Inbox deiner Organisation gespeichert. Eine zusätzliche lokale Kopie bleibt als Export- und Ausfallsicherung im Browserprofil."
-        : "Im Browserprofil des lokalen Entwicklungsmodus. Ohne erreichbare Beta-Inbox wird kein erfolgreicher Serverversand behauptet.",
+        : "Im Browserprofil, das du gerade verwendest. Ohne erreichbare Beta-Inbox wird kein erfolgreicher Serverversand behauptet.",
       recipients: cloud
         ? "Berechtigte Personen zur Fehleranalyse. Das interne Issue enthält technischen Kontext und eine geschützte Diagnose-Verknüpfung; Originaltext und Bild werden nicht in das Repository kopiert."
-        : "Personen mit Zugriff auf dieses Browserprofil; der lokale Feedback-Export ist getrennt verfügbar.",
+        : "Personen mit Zugriff auf dieses Browserprofil. Die lokale Kopie ist nicht fest mit deinem angemeldeten Konto verknüpft; der lokale Feedback-Export ist getrennt verfügbar.",
       retention: cloud
         ? `Meldung und Bild haben dieselbe organisationsabhängige Aufbewahrung${context.rawTelemetryRetentionDays !== null ? ` von ${context.rawTelemetryRetentionDays} Tagen` : "sfrist"}; nach Ablauf ist der Zugriff gesperrt und die serverseitige Löschung folgt automatisch. Die kontogebundene Löschung entfernt beides. Die lokale Kopie bleibt bis zum Löschen der Browserdaten bestehen.`
         : "Bis zum Löschen der Browserdaten. Die lokale Kopie ist nicht zuverlässig einer angemeldeten Person zugeordnet und bleibt separat exportierbar.",
