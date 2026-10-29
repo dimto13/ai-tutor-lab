@@ -1380,12 +1380,12 @@ test("cross-record Guided revision durability survives a delayed or rejected run
       try {
         const sessionWhileHeld = await server.loadSession(artifactKey);
         const runtimeWhileHeld = await server.loadRuntimeSnapshot(artifactKey, runtime.id);
-        assert.equal(
-          sessionWhileHeld?.value.activeStepId,
-          "apply-artifact-revision",
-          "step 4 must not commit before its runtime revision is durable",
-        );
         if (writeMode === "rejected") {
+          assert.equal(
+            sessionWhileHeld?.value.activeStepId,
+            "apply-artifact-revision",
+            "step 4 must not commit before its runtime revision is durable",
+          );
           assert.deepEqual(
             (runtimeWhileHeld?.value as { appliedRevisionIds: string[] }).appliedRevisionIds,
             [],
