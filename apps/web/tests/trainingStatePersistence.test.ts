@@ -1287,13 +1287,11 @@ test("cross-record Guided revision durability survives a delayed or rejected run
       let rejectRevisionWrite = writeMode === "rejected";
       const repository: TrainingStateRepository = {
         loadSession: (stateKey) => server.loadSession(stateKey),
-        saveSession: (stateKey, session, options) =>
-          server.saveSession(stateKey, session, options),
+        saveSession: (stateKey, session, options) => server.saveSession(stateKey, session, options),
         loadRuntimeSnapshot: (stateKey, runtimeId) =>
           server.loadRuntimeSnapshot(stateKey, runtimeId),
         saveRuntimeSnapshot: async (stateKey, runtimeId, snapshot, options) => {
-          const revisionIds = (snapshot as { appliedRevisionIds?: string[] })
-            .appliedRevisionIds;
+          const revisionIds = (snapshot as { appliedRevisionIds?: string[] }).appliedRevisionIds;
           if (
             runtimeId === runtime.id &&
             revisionIds?.includes("summary-page-v2") &&
@@ -1311,11 +1309,7 @@ test("cross-record Guided revision durability survives a delayed or rejected run
         deleteRuntimeSnapshot: (stateKey, runtimeId, options) =>
           server.deleteRuntimeSnapshot(stateKey, runtimeId, options),
       };
-      const persistence = new TrainingStatePersistence(
-        repository,
-        artifactKey,
-        artifactScenario,
-      );
+      const persistence = new TrainingStatePersistence(repository, artifactKey, artifactScenario);
       await runtime.restore(initialSnapshot);
       await persistence.loadRuntimeSnapshot(runtime.id);
       await persistence.saveRuntimeSnapshot(runtime.id, await runtime.snapshot());
@@ -1377,10 +1371,7 @@ test("cross-record Guided revision durability survives a delayed or rejected run
         // The session write is independent of the held runtime write.
         await persistence.saveSession(progress);
         const sessionWhileHeld = await server.loadSession(artifactKey);
-        const runtimeWhileHeld = await server.loadRuntimeSnapshot(
-          artifactKey,
-          runtime.id,
-        );
+        const runtimeWhileHeld = await server.loadRuntimeSnapshot(artifactKey, runtime.id);
         assert.equal(sessionWhileHeld?.value.activeStepId, "verify-artifact");
         assert.equal(sessionWhileHeld?.value.startedAt, startedAt);
         assert.equal(sessionWhileHeld?.value.finishedAt, null);
@@ -1407,10 +1398,7 @@ test("cross-record Guided revision durability survives a delayed or rejected run
           event: verificationEvent,
         });
         if (writeMode === "rejected") {
-          assert.equal(
-            (verificationEvent.payload as Record<string, unknown>)["revisionId"],
-            null,
-          );
+          assert.equal((verificationEvent.payload as Record<string, unknown>)["revisionId"], null);
           assert.equal(verificationResult.outcome, "near-miss");
         } else {
           assert.equal(
