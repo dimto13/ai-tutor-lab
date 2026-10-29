@@ -142,6 +142,8 @@ const feedbackAdmissionTable = requiredResource(
   "BetaFeedbackAdmission table",
 );
 feedbackTable.grantReadWriteData(feedbackIssueLambda);
+feedbackTable.grantReadWriteData(accountDeletionLambda);
+backend.accountDeletion.addEnvironment("BETA_FEEDBACK_TABLE_NAME", feedbackTable.tableName);
 feedbackAdmissionTable.grantWriteData(feedbackIssueLambda);
 backend.feedbackIssue.addEnvironment("FEEDBACK_TABLE_NAME", feedbackTable.tableName);
 backend.feedbackIssue.addEnvironment(

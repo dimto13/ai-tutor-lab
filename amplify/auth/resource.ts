@@ -75,7 +75,14 @@ export const auth = defineAuth({
         }
       : {}),
   },
-  groups: ["tenant:default", "role:learner", "role:author", "role:trainer", "role:tenant_admin"],
+  groups: [
+    "tenant:default",
+    "role:learner",
+    "role:author",
+    "role:trainer",
+    "role:tenant_admin",
+    "role:owner",
+  ],
   triggers: {
     preSignUp: betaPreSignUp,
     postConfirmation: tenantPostConfirmation,

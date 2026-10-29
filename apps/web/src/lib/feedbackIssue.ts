@@ -1,6 +1,5 @@
 export interface FeedbackIssueReference {
-  number: number;
-  url: string;
+  reference: string;
 }
 
 /** Never display an issue number supplied by the model or an unverified external URL. */
@@ -16,11 +15,16 @@ export function verifiedFeedbackIssue(value: unknown): FeedbackIssueReference | 
   )
     return null;
   const url = `https://github.com/dimto13/ai-tutor-lab/issues/${number}`;
-  return result["issueUrl"] === url ? { number, url } : null;
+  const reference = result["reference"];
+  return result["issueUrl"] === url &&
+    typeof reference === "string" &&
+    /^feedback-ref:[a-f0-9]{64}$/.test(reference)
+    ? { reference }
+    : null;
 }
 
 export function feedbackConfirmation(issue?: FeedbackIssueReference): string {
   return issue
-    ? `Danke! Deine Meldung ist beim Team angekommen. GitHub-Issue #${issue.number} wurde bestätigt. Dein Trainingsfortschritt bleibt unverändert.`
+    ? "Danke! Deine Meldung wurde bestätigt und ist beim Team angekommen. Dein Trainingsfortschritt bleibt unverändert."
     : "Danke! Deine Meldung ist beim Team angekommen. Dein Trainingsfortschritt bleibt unverändert.";
 }

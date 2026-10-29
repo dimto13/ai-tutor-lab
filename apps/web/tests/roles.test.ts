@@ -30,7 +30,16 @@ test("unknown role groups fail closed", () => {
   );
 });
 
-test("role permissions match the four application roles", () => {
+test("approved owner membership can sign in for feedback triage without acquiring tenant administration", () => {
+  const roles = parseApplicationRolesFromGroups(["role:owner", "tenant:acme-training"]);
+  assert.deepEqual(roles, ["owner"]);
+  assert.equal(hasApplicationPermission(roles, "feedback.triage"), true);
+  assert.equal(hasApplicationPermission(roles, "tenant.admin"), false);
+  assert.equal(hasApplicationPermission(roles, "content.author"), false);
+  assert.equal(hasApplicationPermission(["learner"], "feedback.triage"), false);
+});
+
+test("role permissions keep existing roles and limit feedback triage to administrators and owners", () => {
   assert.deepEqual(permissionsForRoles(["learner"]), ["training.use"]);
   assert.deepEqual(permissionsForRoles(["author"]), ["training.use", "content.author"]);
   assert.deepEqual(permissionsForRoles(["trainer"]), [
@@ -42,6 +51,7 @@ test("role permissions match the four application roles", () => {
     "content.author",
     "tenant.reporting.aggregate",
     "tenant.admin",
+    "feedback.triage",
   ]);
 });
 

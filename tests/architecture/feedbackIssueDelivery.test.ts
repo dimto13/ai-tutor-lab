@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import type { GetItemCommandInput, UpdateItemCommandInput } from "@aws-sdk/client-dynamodb";
 type DbInput = GetItemCommandInput & UpdateItemCommandInput;
 import {
@@ -12,6 +13,7 @@ const event = {
   arguments: { clientId: "report-id" },
 };
 const url = "https://github.com/dimto13/ai-tutor-lab/issues/123";
+const marker = `feedback-ref:${createHash("sha256").update("feedback:v1.YWNtZQ==.dXNlcg==.cmVwb3J0LWlk").digest("hex")}`;
 const record = () => ({
   userId: { S: "user" },
   tenantId: { S: "acme" },
@@ -30,6 +32,7 @@ function harness(
     kind?: string;
     parentFails?: boolean;
     githubReject?: boolean;
+    origin?: string;
   } = {},
 ) {
   const stored: Record<string, { S?: string; N?: string }> = record();
@@ -43,6 +46,7 @@ function harness(
       FEEDBACK_TABLE_NAME: "feedback",
       FEEDBACK_ADMISSION_TABLE_NAME: "admission",
       FEEDBACK_GITHUB_TOKEN: options.token ?? "test-token",
+      FEEDBACK_APP_ORIGIN: options.origin ?? "https://trainlabs.net",
     },
     now: () => 100000,
     async send(command: { input: DbInput; constructor: { name: string } }) {
@@ -95,7 +99,7 @@ function harness(
 
 test("confirmed durable bug returns the real issue number and retry reuses it", async () => {
   const h = harness();
-  const expected = { status: "created", issueNumber: 123, issueUrl: url };
+  const expected = { status: "created", issueNumber: 123, issueUrl: url, reference: marker };
   assert.deepEqual(await h.handler(event), expected);
   assert.deepEqual(await h.handler(event), expected);
   assert.deepEqual(h.counts(), { postCount: 1, parentCount: 1 });
@@ -113,7 +117,12 @@ test("concurrent requests claim the durable feedback once", async () => {
 test("ambiguous GitHub response reconciles by marker without a second creation", async () => {
   const h = harness({ ambiguous: true });
   assert.equal((await h.handler(event)).status, "pending");
-  assert.deepEqual(await h.handler(event), { status: "created", issueNumber: 123, issueUrl: url });
+  assert.deepEqual(await h.handler(event), {
+    status: "created",
+    issueNumber: 123,
+    issueUrl: url,
+    reference: marker,
+  });
   assert.equal(h.counts().postCount, 1);
 });
 
@@ -141,6 +150,20 @@ test("global rate cap prevents GitHub calls and permits a safe later retry", asy
 test("identity, tenant, expiration and private inbox existence are enforced", async () => {
   const h = harness();
   await assert.rejects(h.handler({ ...event, identity: null }), /Unauthorized/);
+  for (const groups of ["role:owner", { includes: "not-a-function" }]) {
+    await assert.rejects(
+      h.handler({
+        ...event,
+        identity: { sub: "user", groups },
+        info: { fieldName: "readBetaFeedbackReport" },
+      }),
+      /Unauthorized/,
+    );
+  }
+  await assert.rejects(
+    h.handler({ ...event, identity: null, info: { fieldName: "readBetaFeedbackReport" } }),
+    /Unauthorized/,
+  );
   await assert.rejects(
     h.handler({ ...event, identity: { sub: "user", groups: ["tenant:acme", "tenant:other"] } }),
     /Unauthorized/,
@@ -186,4 +209,21 @@ test("definite GitHub creation rejection can recover without a stuck claim", asy
   options.githubReject = false;
   assert.equal((await h.handler(event)).status, "created");
   assert.equal(h.counts().postCount, 2);
+});
+
+test("diagnostic links use a validated deployment origin and reject configuration errors before claiming", async () => {
+  const issue = publicFeedbackIssue(record(), marker, "https://staging.example.org");
+  assert.match(issue.body, /https:\/\/staging\.example\.org\/anmelden\?meldungsreferenz=/);
+  assert.doesNotMatch(issue.body, /trainlabs\.net/);
+  for (const origin of [
+    "javascript:alert(1)",
+    "https://user:secret@example.org",
+    "https://example.org/other",
+    "https://example.org?token=secret",
+  ]) {
+    const h = harness({ origin });
+    assert.equal((await h.handler(event)).status, "unavailable");
+    assert.equal(h.stored["issueState"], undefined);
+    assert.equal(h.counts().postCount, 0);
+  }
 });

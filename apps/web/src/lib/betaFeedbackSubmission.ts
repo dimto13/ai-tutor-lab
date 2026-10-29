@@ -1,4 +1,6 @@
 import { createBetaFeedbackIssue, submitBetaFeedback } from "../adapters/betaFeedbackClient";
+import { feedbackAttachments } from "../adapters/feedbackAttachmentService";
+import { deliverFeedback } from "./feedbackDelivery";
 import type { FeedbackIssueReference } from "./feedbackIssue";
 import {
   saveFeedbackRecord,
@@ -20,27 +22,12 @@ export type BetaFeedbackPersistResult =
 export async function retryBetaFeedback(
   record: FeedbackRecord,
 ): Promise<BetaFeedbackPersistResult> {
-  const cloud = await submitBetaFeedback(record);
-  if (!cloud.ok) {
-    return {
-      ok: false,
-      record,
-      error: "Feedback ist lokal gesichert, konnte aber nicht an die Beta-Inbox gesendet werden.",
-    };
-  }
-
-  if (record.kind === "problem") {
-    const issue = await createBetaFeedbackIssue(record);
-    if (!issue)
-      return {
-        ok: false,
-        record,
-        error:
-          "Deine Meldung ist in der geschützten Beta-Inbox angekommen. Das GitHub-Issue wurde noch nicht bestätigt. Bitte prüfe den Status mit erneutem Senden; deine Meldung wird dabei nicht doppelt gespeichert.",
-      };
-    return { ok: true, record, duplicate: cloud.duplicate, issue };
-  }
-  return { ok: true, record, duplicate: cloud.duplicate };
+  const result = await deliverFeedback(record, {
+    submitInbox: submitBetaFeedback,
+    attachments: feedbackAttachments,
+    createIssue: createBetaFeedbackIssue,
+  });
+  return { ...result, record };
 }
 
 /**

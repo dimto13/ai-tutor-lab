@@ -15,6 +15,7 @@ import { Route as AutorenvorschauRouteImport } from './routes/autorenvorschau'
 import { Route as DatentransparenzRouteImport } from './routes/datentransparenz'
 import { Route as EinsatzbereicheRouteImport } from './routes/einsatzbereiche'
 import { Route as KompetenzRouteImport } from './routes/kompetenz'
+import { Route as MeldungenRouteImport } from './routes/meldungen'
 import { Route as WillkommenRouteImport } from './routes/willkommen'
 import { Route as TrainingScenarioIdRouteImport } from './routes/training.$scenarioId'
 
@@ -48,6 +49,11 @@ const KompetenzRoute = KompetenzRouteImport.update({
   path: '/kompetenz',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MeldungenRoute = MeldungenRouteImport.update({
+  id: '/meldungen',
+  path: '/meldungen',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WillkommenRoute = WillkommenRouteImport.update({
   id: '/willkommen',
   path: '/willkommen',
@@ -66,6 +72,7 @@ export interface FileRoutesByFullPath {
   '/datentransparenz': typeof DatentransparenzRoute
   '/einsatzbereiche': typeof EinsatzbereicheRoute
   '/kompetenz': typeof KompetenzRoute
+  '/meldungen': typeof MeldungenRoute
   '/willkommen': typeof WillkommenRoute
   '/training/$scenarioId': typeof TrainingScenarioIdRoute
 }
@@ -76,6 +83,7 @@ export interface FileRoutesByTo {
   '/datentransparenz': typeof DatentransparenzRoute
   '/einsatzbereiche': typeof EinsatzbereicheRoute
   '/kompetenz': typeof KompetenzRoute
+  '/meldungen': typeof MeldungenRoute
   '/willkommen': typeof WillkommenRoute
   '/training/$scenarioId': typeof TrainingScenarioIdRoute
 }
@@ -87,6 +95,7 @@ export interface FileRoutesById {
   '/datentransparenz': typeof DatentransparenzRoute
   '/einsatzbereiche': typeof EinsatzbereicheRoute
   '/kompetenz': typeof KompetenzRoute
+  '/meldungen': typeof MeldungenRoute
   '/willkommen': typeof WillkommenRoute
   '/training/$scenarioId': typeof TrainingScenarioIdRoute
 }
@@ -99,6 +108,7 @@ export interface FileRouteTypes {
     | '/datentransparenz'
     | '/einsatzbereiche'
     | '/kompetenz'
+    | '/meldungen'
     | '/willkommen'
     | '/training/$scenarioId'
   fileRoutesByTo: FileRoutesByTo
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
     | '/datentransparenz'
     | '/einsatzbereiche'
     | '/kompetenz'
+    | '/meldungen'
     | '/willkommen'
     | '/training/$scenarioId'
   id:
@@ -119,6 +130,7 @@ export interface FileRouteTypes {
     | '/datentransparenz'
     | '/einsatzbereiche'
     | '/kompetenz'
+    | '/meldungen'
     | '/willkommen'
     | '/training/$scenarioId'
   fileRoutesById: FileRoutesById
@@ -130,6 +142,7 @@ export interface RootRouteChildren {
   DatentransparenzRoute: typeof DatentransparenzRoute
   EinsatzbereicheRoute: typeof EinsatzbereicheRoute
   KompetenzRoute: typeof KompetenzRoute
+  MeldungenRoute: typeof MeldungenRoute
   WillkommenRoute: typeof WillkommenRoute
   TrainingScenarioIdRoute: typeof TrainingScenarioIdRoute
 }
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof KompetenzRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/meldungen': {
+      id: '/meldungen'
+      path: '/meldungen'
+      fullPath: '/meldungen'
+      preLoaderRoute: typeof MeldungenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/willkommen': {
       id: '/willkommen'
       path: '/willkommen'
@@ -202,6 +222,7 @@ const rootRouteChildren: RootRouteChildren = {
   DatentransparenzRoute: DatentransparenzRoute,
   EinsatzbereicheRoute: EinsatzbereicheRoute,
   KompetenzRoute: KompetenzRoute,
+  MeldungenRoute: MeldungenRoute,
   WillkommenRoute: WillkommenRoute,
   TrainingScenarioIdRoute: TrainingScenarioIdRoute,
 }

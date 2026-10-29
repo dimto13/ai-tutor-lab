@@ -1,4 +1,4 @@
-export const applicationRoles = ["learner", "author", "trainer", "tenant_admin"] as const;
+export const applicationRoles = ["learner", "author", "trainer", "tenant_admin", "owner"] as const;
 
 export type ApplicationRole = (typeof applicationRoles)[number];
 
@@ -7,6 +7,7 @@ export const applicationPermissions = [
   "content.author",
   "tenant.reporting.aggregate",
   "tenant.admin",
+  "feedback.triage",
 ] as const;
 
 export type ApplicationPermission = (typeof applicationPermissions)[number];
@@ -18,7 +19,14 @@ export const rolePermissions: Readonly<Record<ApplicationRole, readonly Applicat
     learner: ["training.use"],
     author: ["training.use", "content.author"],
     trainer: ["training.use", "tenant.reporting.aggregate"],
-    tenant_admin: ["training.use", "content.author", "tenant.reporting.aggregate", "tenant.admin"],
+    tenant_admin: [
+      "training.use",
+      "content.author",
+      "tenant.reporting.aggregate",
+      "tenant.admin",
+      "feedback.triage",
+    ],
+    owner: ["training.use", "feedback.triage"],
   };
 
 export function isApplicationRole(value: string): value is ApplicationRole {

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Camera, Download, MessageSquareWarning, Trash2, X } from "lucide-react";
+import { Download, MessageSquareWarning, Trash2, X } from "lucide-react";
 import { captureTrainingSurfaceScreenshot } from "@/lib/feedbackScreenshot";
 import { feedbackConfirmation, type FeedbackIssueReference } from "@/lib/feedbackIssue";
 import { persistBetaFeedback, retryBetaFeedback } from "@/lib/betaFeedbackSubmission";
@@ -15,6 +15,7 @@ import {
   type FeedbackSource,
 } from "@/lib/feedbackStore";
 import { useFeedbackContext, viewportClass } from "./useFeedbackContext";
+import { FeedbackReceipt } from "./FeedbackReceipt";
 
 interface FeedbackCaptureProps {
   source: FeedbackSource;
@@ -24,6 +25,7 @@ interface FeedbackCaptureProps {
   /** Draft the dialog opens with, e.g. the tutor message the learner wants to report (#147). */
   initialText?: string;
   initialKind?: FeedbackKind;
+  initialScreenshot?: FeedbackScreenshotAttachment | null;
   /** Runs when the dialog closes after a delivered submission, so its confirmation stays visible. */
   onSubmitted?: (issue?: FeedbackIssueReference) => void;
 }
@@ -41,9 +43,11 @@ export function FeedbackCapture({
   flow = "general",
   initialText,
   initialKind,
+  initialScreenshot,
   onSubmitted,
 }: FeedbackCaptureProps) {
   const context = useFeedbackContext(source);
+  const capturedContext = useRef(context);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const defaultKind: FeedbackKind = initialKind ?? (flow === "problem" ? "problem" : "general");
@@ -56,7 +60,7 @@ export function FeedbackCapture({
   const [issue, setIssue] = useState<FeedbackIssueReference | undefined>();
   const [recordCount, setRecordCount] = useState(0);
   const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
-  const [screenshotConsentVisible, setScreenshotConsentVisible] = useState(false);
+  const captureGeneration = useRef(0);
   const [screenshot, setScreenshot] = useState<FeedbackScreenshotAttachment | null>(null);
   const [screenshotBusy, setScreenshotBusy] = useState(false);
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
@@ -70,15 +74,18 @@ export function FeedbackCapture({
     setPendingRecord(null);
     setDelivered(false);
     setIssue(undefined);
-    setScreenshotConsentVisible(false);
     setScreenshot(null);
     setScreenshotBusy(false);
     setScreenshotError(null);
   };
 
   const changeOpen = (nextOpen: boolean) => {
-    setOpen(nextOpen);
     if (nextOpen) {
+      capturedContext.current = context;
+      // The clone is built synchronously before React mounts the dialog/overlay.
+      if (initialScreenshot !== undefined) setScreenshot(initialScreenshot);
+      else void captureScreenshot();
+      setOpen(true);
       if (initialText) setText(initialText);
       setKind(defaultKind);
       setSaved(false);
@@ -87,6 +94,8 @@ export function FeedbackCapture({
       setNoticeAcknowledged(hasAcknowledgedFeedbackNotice());
       return;
     }
+    ++captureGeneration.current;
+    setOpen(false);
     if (delivered) onSubmitted?.(issue);
     resetTransientState();
   };
@@ -106,8 +115,8 @@ export function FeedbackCapture({
               source,
               normalizedText,
               {
-                ...context,
-                runtime: { ...context.runtime, viewportClass: viewportClass() },
+                ...capturedContext.current,
+                runtime: { ...capturedContext.current.runtime, viewportClass: viewportClass() },
               },
               { kind, screenshot },
             );
@@ -132,15 +141,19 @@ export function FeedbackCapture({
   };
 
   const captureScreenshot = async () => {
+    const generation = ++captureGeneration.current;
     setScreenshotBusy(true);
     setScreenshotError(null);
     try {
-      setScreenshot(await captureTrainingSurfaceScreenshot());
-      setScreenshotConsentVisible(false);
+      const image = await captureTrainingSurfaceScreenshot();
+      if (captureGeneration.current === generation) setScreenshot(image);
     } catch {
-      setScreenshotError("Die Trainingsfläche konnte nicht als Screenshot aufgenommen werden.");
+      if (captureGeneration.current === generation)
+        setScreenshotError(
+          "Die Trainingsfläche konnte nicht aufgenommen werden. Du kannst die Meldung ohne Screenshot senden.",
+        );
     } finally {
-      setScreenshotBusy(false);
+      if (captureGeneration.current === generation) setScreenshotBusy(false);
     }
   };
 
@@ -202,12 +215,11 @@ export function FeedbackCapture({
           {!noticeAcknowledged ? (
             <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-[12px] leading-relaxed text-foreground">
               Dein Feedbacktext und der angezeigte strukturierte Kontext werden an die geschützte
-              Beta-Inbox gesendet. Bei Bugs wird ein öffentliches GitHub-Issue ausschließlich mit
-              technischem Kontext verknüpft; dein Meldungstext bleibt in der geschützten Inbox.
-              Nutzer- und Mandantenzuordnung erfolgen serverseitig. Gib bitte keine
-              personenbezogenen, vertraulichen oder geheimen Inhalte ein. Ein optionaler Screenshot
-              bleibt ausschließlich lokal in deinem Browser und wird nicht an die Beta-Inbox
-              übertragen.
+              Beta-Inbox gesendet. Bei Bugs wird ein internes Triage-Issue verknüpft; dein
+              Meldungstext und ein ausgewählter Screenshot bleiben geschützt. Nutzer- und
+              Mandantenzuordnung erfolgen serverseitig. Gib bitte keine personenbezogenen,
+              vertraulichen oder geheimen Inhalte ein. Erst „Senden“ überträgt die Meldung und den
+              angezeigten Screenshot.
             </div>
           ) : null}
 
@@ -276,48 +288,13 @@ export function FeedbackCapture({
               <div>
                 <p className="text-[12px] font-medium text-foreground">Optionaler Screenshot</p>
                 <p className="mt-0.5 max-w-md text-[11px] leading-relaxed text-muted-foreground">
-                  Ohne deine ausdrückliche Aktion wird nichts aufgenommen. Erfasst wird nur die
-                  sichtbare Trainingsfläche der Plattform mit Simulator und Guide — nie dein Desktop
-                  oder andere Fenster. Texteingaben werden in der Aufnahme ausgeblendet. Der
-                  Screenshot bleibt lokal und wird nicht an die Beta-Inbox gesendet.
+                  Die Trainingsfläche wurde vor dem Öffnen dieser Maske aufgenommen. Texteingaben
+                  sind ausgeblendet. Beim Senden wird das Bild geschützt beigefügt. Du kannst es
+                  vorher entfernen; Desktop und andere Fenster werden nie erfasst.
                 </p>
               </div>
-              {!screenshot && !screenshotConsentVisible ? (
-                <button
-                  type="button"
-                  onClick={() => setScreenshotConsentVisible(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium text-foreground hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Camera className="h-3.5 w-3.5" aria-hidden="true" /> Screenshot hinzufügen
-                </button>
-              ) : null}
             </div>
-
-            {screenshotConsentVisible && !screenshot ? (
-              <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3">
-                <p className="text-[11px] leading-relaxed text-foreground">
-                  Mit „Screenshot jetzt aufnehmen“ bestätigst du diese einmalige Aufnahme der oben
-                  beschriebenen Trainingsfläche. Erst dieser Klick startet die Aufnahme.
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={screenshotBusy}
-                    onClick={() => void captureScreenshot()}
-                    className="rounded-md bg-accent px-2.5 py-1.5 text-[11px] font-semibold text-accent-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {screenshotBusy ? "Aufnahme läuft …" : "Screenshot jetzt aufnehmen"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setScreenshotConsentVisible(false)}
-                    className="rounded-md border border-border px-2.5 py-1.5 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Ohne Screenshot fortfahren
-                  </button>
-                </div>
-              </div>
-            ) : null}
+            {screenshotBusy ? <p role="status">Screenshot wird vorbereitet …</p> : null}
 
             {screenshot ? (
               <figure className="mt-3">
@@ -328,11 +305,12 @@ export function FeedbackCapture({
                 />
                 <figcaption className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
                   <span>
-                    Vorschau · {screenshot.width} × {screenshot.height}px · nur lokal im
-                    Feedback-Export, nicht in der Beta-Inbox
+                    Vorschau · {screenshot.width} × {screenshot.height}px · wird beim Senden
+                    beigefügt
                   </span>
                   <button
                     type="button"
+                    disabled={submitting || pendingRecord !== null}
                     onClick={() => setScreenshot(null)}
                     className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[10px] text-foreground hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -350,21 +328,12 @@ export function FeedbackCapture({
           </div>
 
           {saved ? (
-            <p role="status" className="mt-3 text-[12px] text-success">
+            <div role="status" className="mt-3 text-[12px] text-success">
               {issue
                 ? feedbackConfirmation(issue)
                 : "Feedback an die Beta-Inbox gesendet. Dein Trainingsfortschritt bleibt unverändert."}
-              {issue ? (
-                <a
-                  className="ml-1 underline"
-                  href={issue.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Issue #{issue.number} öffnen
-                </a>
-              ) : null}
-            </p>
+              {issue ? <FeedbackReceipt issue={issue} /> : null}
+            </div>
           ) : null}
           {saveError ? (
             <p role="alert" className="mt-3 text-[12px] text-warning">
@@ -376,7 +345,7 @@ export function FeedbackCapture({
             <button
               type="button"
               onClick={() => void submit()}
-              disabled={!text.trim() || submitting}
+              disabled={!text.trim() || submitting || screenshotBusy}
               className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {submitting

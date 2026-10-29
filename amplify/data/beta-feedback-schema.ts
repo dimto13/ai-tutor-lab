@@ -14,6 +14,10 @@ export const betaFeedbackSchema = {
       issueState: a.string(),
       issueReference: a.string(),
       issueNumber: a.integer(),
+      screenshotPng: a.string(),
+      screenshotHash: a.string(),
+      screenshotWidth: a.integer(),
+      screenshotHeight: a.integer(),
       tenantId: a.string().required(),
       userId: a.string().required(),
       ownerKey: a.string().required(),
@@ -32,6 +36,7 @@ export const betaFeedbackSchema = {
     })
     .secondaryIndexes((index) => [
       index("tenantId").sortKeys(["receivedAt"]).name("betaFeedbackByTenantTime"),
+      index("issueReference").name("betaFeedbackByReference"),
     ])
     .authorization((allow) => [allow.authenticated()])
     .disableOperations(["queries", "mutations", "subscriptions"]),
@@ -94,6 +99,7 @@ export const betaFeedbackSchema = {
 
   BetaFeedbackIssueResult: a.customType({
     status: a.string().required(),
+    reference: a.string(),
     issueNumber: a.integer(),
     issueUrl: a.string(),
   }),
@@ -103,6 +109,28 @@ export const betaFeedbackSchema = {
     .arguments({ clientId: a.string().required() })
     .returns(a.ref("BetaFeedbackIssueResult"))
     .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(feedbackIssue)),
+
+  storeBetaFeedbackScreenshot: a
+    .mutation()
+    .arguments({ clientId: a.string().required(), dataUrl: a.string().required() })
+    .returns(a.boolean())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(feedbackIssue)),
+
+  BetaFeedbackReport: a.customType({
+    reference: a.string().required(),
+    text: a.string().required(),
+    scenarioId: a.string().required(),
+    mode: a.string().required(),
+    screenshotDataUrl: a.string(),
+  }),
+
+  readBetaFeedbackReport: a
+    .query()
+    .arguments({ reference: a.string().required() })
+    .returns(a.ref("BetaFeedbackReport"))
+    .authorization((allow) => [allow.groups(["role:owner", "role:tenant_admin"])])
     .handler(a.handler.function(feedbackIssue)),
 
   listBetaFeedback: a

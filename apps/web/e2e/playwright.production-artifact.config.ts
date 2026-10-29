@@ -35,6 +35,9 @@ const productionArtifactTestTitles = [
   "Tutor-Angebot lässt sich ablehnen und mehrdeutige Fragen werden zurückgefragt",
   "Problemmeldung lässt sich abbrechen, ohne Feedback oder Training-State zu verändern",
   "Problem-Shortcut bleibt bei 320px per Tastatur und Reduced Motion zugänglich",
+  "Screenshot wird vor dem Dialog als PNG vorbereitet und kann vor Versand entfernt werden",
+  "Screenshot zeigt den Zustand vor dem Dialog ohne Overlay und ohne fremde Bildschirmbereiche",
+  "Diagnose-Link erhält seine Meldungsreferenz über die Anmeldung und zeigt ohne Berechtigung keine Daten",
 ] as const;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

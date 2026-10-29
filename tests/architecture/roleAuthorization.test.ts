@@ -14,7 +14,13 @@ const cognitoAdapterUrl = new URL(
 );
 const rolePolicyUrl = new URL("../../apps/web/src/auth/roles.ts", import.meta.url);
 
-const roleGroups = ["role:learner", "role:author", "role:trainer", "role:tenant_admin"] as const;
+const roleGroups = [
+  "role:learner",
+  "role:author",
+  "role:trainer",
+  "role:tenant_admin",
+  "role:owner",
+] as const;
 
 function definitionBlock(source: string, name: string): string {
   const start = source.indexOf(`  ${name}:`);
@@ -26,7 +32,7 @@ function definitionBlock(source: string, name: string): string {
   return source.slice(start, end >= 0 ? end : source.length);
 }
 
-test("Cognito defines the four application roles as server-managed groups", async () => {
+test("Cognito defines application and feedback owner roles as server-managed groups", async () => {
   const source = await readFile(authResourceUrl, "utf8");
 
   for (const group of roleGroups) {
