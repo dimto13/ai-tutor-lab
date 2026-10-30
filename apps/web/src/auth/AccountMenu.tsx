@@ -99,6 +99,7 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const [scoreContext, setScoreContext] = useState<DataTransparencyContext | null>(null);
   const [scoreError, setScoreError] = useState(false);
   const aiLevelInputRef = useRef<HTMLInputElement | null>(null);
+  const aiLevelDraftDirtyRef = useRef(false);
   const focusAiLevelOnOpenRef = useRef(false);
   const settingsReturnFocusRef = useRef<HTMLButtonElement | null>(null);
   const settingsCloseButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -120,6 +121,12 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
       setEmailVisible(false);
     }
   }, [preferences.selfAssessedAiLevel, profile.displayName, settingsOpen]);
+
+  useEffect(() => {
+    if (settingsOpen && preferences.status === "ready" && !aiLevelDraftDirtyRef.current) {
+      setDraftAiLevel(preferences.selfAssessedAiLevel);
+    }
+  }, [preferences.selfAssessedAiLevel, preferences.status, settingsOpen]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -202,6 +209,7 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
     setMenuOpen(false);
     setDraftName(profile.displayName);
     setDraftAiLevel(preferences.selfAssessedAiLevel);
+    aiLevelDraftDirtyRef.current = false;
     setEmailVisible(false);
     setSaveError(null);
     focusAiLevelOnOpenRef.current = focusAiLevel;
@@ -555,7 +563,10 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
                           name="self-assessed-ai-level"
                           value={option.value}
                           checked={selected}
-                          onChange={() => setDraftAiLevel(option.value)}
+                          onChange={() => {
+                            aiLevelDraftDirtyRef.current = true;
+                            setDraftAiLevel(option.value);
+                          }}
                           className="mt-0.5 h-4 w-4 accent-current"
                         />
                         <span className="min-w-0">
