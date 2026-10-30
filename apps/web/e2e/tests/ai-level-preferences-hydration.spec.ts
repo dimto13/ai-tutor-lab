@@ -9,9 +9,9 @@ async function openSettings(page: Page) {
 }
 
 function level(page: Page, value: "beginner" | "advanced") {
-  return page.getByRole("dialog", { name: "Einstellungen" }).locator(
-    `input[name="self-assessed-ai-level"][value="${value}"]`,
-  );
+  return page
+    .getByRole("dialog", { name: "Einstellungen" })
+    .locator(`input[name="self-assessed-ai-level"][value="${value}"]`);
 }
 
 test("saved KI level hydrates an already-open real AccountMenu dialog", async ({ page }) => {
@@ -33,7 +33,9 @@ test("already loaded saved level is selected on first dialog open", async ({ pag
   await expect(level(page, "advanced")).toBeChecked();
 });
 
-test("a user's deliberate radio selection is not overwritten by delayed hydration", async ({ page }) => {
+test("a user's deliberate radio selection is not overwritten by delayed hydration", async ({
+  page,
+}) => {
   await page.goto(`${fixture}?mode=deferred`);
   await expect(page.getByTestId("preferences-status")).toHaveText("loading");
   await openSettings(page);

@@ -71,31 +71,28 @@ export function UserPreferencesProvider({
     [tenantId, userId],
   );
 
-  const load = useCallback(
-    async () => {
-      if (!subject) {
-        setPreferences(null);
-        setStatus("idle");
-        setError(null);
-        return;
-      }
-
-      setStatus("loading");
+  const load = useCallback(async () => {
+    if (!subject) {
+      setPreferences(null);
+      setStatus("idle");
       setError(null);
-      try {
-        const loaded = await activeRepository.load(subject);
-        setPreferences(loaded);
-        setStatus("ready");
-      } catch (cause) {
-        reportUserPreferencesFailure("load", cause);
-        const operationError = userPreferencesOperationError("load", cause);
-        setPreferences(null);
-        setStatus("error");
-        setError(operationError.message);
-      }
-    },
-    [activeRepository, subject],
-  );
+      return;
+    }
+
+    setStatus("loading");
+    setError(null);
+    try {
+      const loaded = await activeRepository.load(subject);
+      setPreferences(loaded);
+      setStatus("ready");
+    } catch (cause) {
+      reportUserPreferencesFailure("load", cause);
+      const operationError = userPreferencesOperationError("load", cause);
+      setPreferences(null);
+      setStatus("error");
+      setError(operationError.message);
+    }
+  }, [activeRepository, subject]);
 
   useEffect(() => {
     void load();

@@ -2,7 +2,10 @@ import { createRoot } from "react-dom/client";
 import { AuthProvider } from "../../src/auth/AuthContext";
 import { AccountMenu } from "../../src/auth/AccountMenu";
 import { createLocalAuthService } from "../../src/auth/localAuthService";
-import { UserPreferencesProvider, useUserPreferences } from "../../src/profile/UserPreferencesContext";
+import {
+  UserPreferencesProvider,
+  useUserPreferences,
+} from "../../src/profile/UserPreferencesContext";
 import { UserProfileProvider } from "../../src/profile/UserProfileContext";
 import type {
   UserPreferencesRecord,
@@ -62,10 +65,18 @@ function Fixture() {
     <main className="p-6">
       <p data-testid="preferences-status">{preferences.status}</p>
       <p data-testid="preferences-error">{preferences.error ?? "none"}</p>
-      <button type="button" data-testid="resolve-advanced" onClick={() => resolveDeferred(record(subject))}>
+      <button
+        type="button"
+        data-testid="resolve-advanced"
+        onClick={() => resolveDeferred(record(subject))}
+      >
         Resolve saved preferences
       </button>
-      <button type="button" data-testid="reject-load" onClick={() => rejectDeferred(new Error("Synthetic load failed"))}>
+      <button
+        type="button"
+        data-testid="reject-load"
+        onClick={() => rejectDeferred(new Error("Synthetic load failed"))}
+      >
         Reject preferences load
       </button>
       <AccountMenu />
