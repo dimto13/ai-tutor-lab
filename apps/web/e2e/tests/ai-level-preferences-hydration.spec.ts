@@ -17,7 +17,9 @@ async function visitFixture(page: Page, mode: "deferred" | "ready" | "absent") {
 
 async function openSettings(page: Page) {
   await page.getByTestId("account-menu-trigger").click();
-  await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+  const menu = page.getByTestId("account-menu-popover");
+  await expect(menu).toBeVisible();
+  await menu.getByRole("button", { name: "Einstellungen" }).click();
   await expect(page.getByRole("dialog", { name: "Einstellungen" })).toBeVisible();
 }
 
