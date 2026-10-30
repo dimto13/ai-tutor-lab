@@ -1,6 +1,19 @@
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 const fixture = "/e2e/fixtures/ai-level-preferences-hydration.html";
+const fixtureHtml = fileURLToPath(
+  new URL("../fixtures/ai-level-preferences-hydration.html", import.meta.url),
+);
+
+async function visitFixture(page: Page, mode: "deferred" | "ready" | "absent") {
+  // TanStack Start handles unknown HTML paths as 404; serve only this isolated
+  // test HTML via Playwright while Vite still transforms the real TSX module.
+  await page.route(/\/e2e\/fixtures\/ai-level-preferences-hydration\.html(?:\?.*)?$/, (route) =>
+    route.fulfill({ path: fixtureHtml, contentType: "text/html" }),
+  );
+  await page.goto(`${fixture}?mode=${mode}`);
+}
 
 async function openSettings(page: Page) {
   await page.getByTestId("account-menu-trigger").click();
@@ -15,7 +28,7 @@ function level(page: Page, value: "beginner" | "advanced") {
 }
 
 test("saved KI level hydrates an already-open real AccountMenu dialog", async ({ page }) => {
-  await page.goto(`${fixture}?mode=deferred`);
+  await visitFixture(page, "deferred");
   await expect(page.getByTestId("preferences-status")).toHaveText("loading");
   await openSettings(page);
   await expect(level(page, "advanced")).not.toBeChecked();
@@ -27,7 +40,7 @@ test("saved KI level hydrates an already-open real AccountMenu dialog", async ({
 });
 
 test("already loaded saved level is selected on first dialog open", async ({ page }) => {
-  await page.goto(`${fixture}?mode=ready`);
+  await visitFixture(page, "ready");
   await expect(page.getByTestId("preferences-status")).toHaveText("ready");
   await openSettings(page);
   await expect(level(page, "advanced")).toBeChecked();
@@ -36,7 +49,7 @@ test("already loaded saved level is selected on first dialog open", async ({ pag
 test("a user's deliberate radio selection is not overwritten by delayed hydration", async ({
   page,
 }) => {
-  await page.goto(`${fixture}?mode=deferred`);
+  await visitFixture(page, "deferred");
   await expect(page.getByTestId("preferences-status")).toHaveText("loading");
   await openSettings(page);
   await level(page, "beginner").check();
@@ -47,13 +60,13 @@ test("a user's deliberate radio selection is not overwritten by delayed hydratio
 });
 
 test("a rejected load is an error, not an absent preference", async ({ page }) => {
-  await page.goto(`${fixture}?mode=deferred`);
+  await visitFixture(page, "deferred");
   await expect(page.getByTestId("preferences-status")).toHaveText("loading");
   await page.getByTestId("reject-load").click();
   await expect(page.getByTestId("preferences-status")).toHaveText("error");
   await expect(page.getByTestId("preferences-error")).not.toHaveText("none");
 
-  await page.goto(`${fixture}?mode=absent`);
+  await visitFixture(page, "absent");
   await expect(page.getByTestId("preferences-status")).toHaveText("ready");
   await expect(page.getByTestId("preferences-error")).toHaveText("none");
 });
