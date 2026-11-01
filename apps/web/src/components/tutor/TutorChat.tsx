@@ -5,7 +5,11 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { findGlossaryConcept } from "@/lib/glossary";
 import { getRuntimeTargetLabel } from "@/runtime/referenceCatalog";
 import { requestTutorAttention } from "@/components/overlay/tutorAttention";
-import { feedbackConfirmation, type FeedbackIssueReference } from "@/lib/feedbackIssue";
+import {
+  feedbackConfirmation,
+  type FeedbackIssueReference,
+  type FeedbackScreenshotStatus,
+} from "@/lib/feedbackIssue";
 import { persistBetaFeedback, retryBetaFeedback } from "@/lib/betaFeedbackSubmission";
 import {
   acknowledgeFeedbackNotice,
@@ -26,7 +30,13 @@ import type { FeedbackScreenshotAttachment } from "@/lib/feedbackStore";
 import { useFeedbackContext, viewportClass } from "@/components/feedback/useFeedbackContext";
 
 type OfferDelivery =
-  { status: "sending" } | { status: "failed"; record: FeedbackRecord | null; error: string };
+  | { status: "sending" }
+  | {
+      status: "failed";
+      record: FeedbackRecord | null;
+      error: string;
+      screenshotStatus: FeedbackScreenshotStatus;
+    };
 
 interface ChatOffer extends TutorFeedbackOffer {
   screenshot?: FeedbackScreenshotAttachment | undefined;
@@ -339,9 +349,13 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
     await answer(offer.sourceText, offer.sourceId, history, false);
   };
 
-  const reportSubmitted = (message: Message, issue?: FeedbackIssueReference) => {
+  const reportSubmitted = (
+    message: Message,
+    issue?: FeedbackIssueReference,
+    screenshotStatus?: FeedbackScreenshotStatus,
+  ) => {
     resolveOffer(message.id);
-    appendTutorMessage(feedbackConfirmation(issue), undefined, false, issue);
+    appendTutorMessage(feedbackConfirmation(issue, screenshotStatus), undefined, false, issue);
   };
 
   /** Sends the learner's message as it is, with the structured training context (#147). */
@@ -364,13 +378,18 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
         );
     if (!result.ok) {
       patchOffer(message.id, {
-        delivery: { status: "failed", record: result.record, error: result.error },
+        delivery: {
+          status: "failed",
+          record: result.record,
+          error: result.error,
+          screenshotStatus: result.screenshotStatus,
+        },
       });
       return;
     }
     acknowledgeFeedbackNotice();
     setNoticeAcknowledged(true);
-    reportSubmitted(message, result.issue);
+    reportSubmitted(message, result.issue, result.screenshotStatus);
   };
 
   // An open offer becomes the draft of the header shortcut, so that path needs no retyping either.
@@ -386,8 +405,10 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
       {...(openOfferMessage?.offer
         ? {
             initialText: openOfferMessage.offer.sourceText,
-            onSubmitted: (issue?: FeedbackIssueReference) =>
-              reportSubmitted(openOfferMessage, issue),
+            onSubmitted: (
+              issue?: FeedbackIssueReference,
+              screenshotStatus?: FeedbackScreenshotStatus,
+            ) => reportSubmitted(openOfferMessage, issue, screenshotStatus),
           }
         : {})}
     />
@@ -518,7 +539,9 @@ export function TutorChat({ prominent = false }: { prominent?: boolean }) {
                   noticeAcknowledged={noticeAcknowledged}
                   onSend={() => void sendReport(message)}
                   onAnswer={() => void answerInstead(message)}
-                  onSubmitted={(issue) => reportSubmitted(message, issue)}
+                  onSubmitted={(issue, screenshotStatus) =>
+                    reportSubmitted(message, issue, screenshotStatus)
+                  }
                   onRemoveScreenshot={() => patchOffer(message.id, { screenshot: undefined })}
                 />
               ) : null}
@@ -585,7 +608,10 @@ function TutorOfferActions({
   noticeAcknowledged: boolean;
   onSend: () => void;
   onAnswer: () => void;
-  onSubmitted: (issue?: FeedbackIssueReference) => void;
+  onSubmitted: (
+    issue?: FeedbackIssueReference,
+    screenshotStatus?: FeedbackScreenshotStatus,
+  ) => void;
   onRemoveScreenshot: () => void;
 }) {
   const labels = OFFER_LABELS[offer.kind];
@@ -650,7 +676,11 @@ function TutorOfferActions({
               className="max-h-28 max-w-full rounded border border-border"
             />
             <figcaption className="text-[10px] text-muted-foreground">
-              Screenshot wird beim Senden geschützt beigefügt.{" "}
+              {offer.delivery?.status === "failed"
+                ? offer.delivery.screenshotStatus === "confirmed"
+                  ? "Screenshot bereits bestätigt mitgesendet."
+                  : "Screenshot-Versand noch nicht bestätigt."
+                : "Automatischer Screenshot wird mitgesendet."}{" "}
               <button
                 type="button"
                 disabled={sending || failed}
@@ -685,7 +715,6 @@ function TutorOfferActions({
           {offer.delivery?.status === "failed"
             ? offer.delivery.error
             : "Die Meldung konnte noch nicht bestätigt werden."}
-          Versuche es bitte erneut.
         </p>
       ) : null}
       {!noticeAcknowledged ? (

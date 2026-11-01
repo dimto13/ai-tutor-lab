@@ -1,9 +1,137 @@
 import { readFile } from "node:fs/promises";
+import { crc32 } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/accessibility-regression";
 import { validateScreenshot } from "../../../../amplify/functions/feedback-issue/screenshot.js";
 
 const FEEDBACK_STORAGE_KEY = "ai-training-lab:feedback:v1";
+
+async function mockFeedbackDelivery(page: Page, failFirstScreenshot = false) {
+  const ids: string[] = [];
+  let uploads = 0;
+  let issues = 0;
+  await page.route("**/src/adapters/betaFeedbackClient.ts*", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `export async function submitBetaFeedback(record) {
+      return (await fetch('/__feedback-test/inbox', { method:'POST', body:JSON.stringify(record) })).json();
+    }
+    export async function createBetaFeedbackIssue() {
+      return (await fetch('/__feedback-test/issue', { method:'POST' })).json();
+    }`,
+    }),
+  );
+  await page.route("**/src/adapters/feedbackAttachmentService.ts*", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `export const feedbackAttachments = {
+      async store(record) {
+        if (!record.screenshot) return true;
+        return (await (await fetch('/__feedback-test/screenshot', { method:'POST', body:JSON.stringify(record.screenshot) })).json()).confirmed;
+      }
+    };`,
+    }),
+  );
+  await page.route("**/__feedback-test/inbox", (route) => {
+    const id = route.request().postDataJSON().id as string;
+    const duplicate = ids.includes(id);
+    ids.push(id);
+    return route.fulfill({ json: { ok: true, duplicate } });
+  });
+  await page.route("**/__feedback-test/screenshot", async (route) => {
+    uploads++;
+    try {
+      validateScreenshot(route.request().postDataJSON().dataUrl);
+    } catch {
+      await route.fulfill({ json: { confirmed: false } });
+      return;
+    }
+    await route.fulfill({ json: { confirmed: !(failFirstScreenshot && uploads === 1) } });
+  });
+  await page.route("**/__feedback-test/issue", (route) => {
+    issues++;
+    return route.fulfill({ json: { reference: `feedback-ref:${"a".repeat(64)}` } });
+  });
+  return { ids, uploads: () => uploads, issues: () => issues };
+}
+
+test("Automatischer Screenshot mit PNG-Zusatzdaten wird bestätigt mitgesendet", async ({
+  page,
+}) => {
+  const background = Buffer.alloc(18);
+  background.writeUInt32BE(6, 0);
+  background.write("bKGD", 4);
+  background.writeUInt32BE(crc32(background.subarray(4, -4)), 14);
+  await page.addInitScript((chunk) => {
+    const original = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      const value = original.apply(this, args);
+      if (!value.startsWith("data:image/png;base64,")) return value;
+      const bytes = atob(value.split(",")[1]!);
+      return "data:image/png;base64," + btoa(bytes.slice(0, -12) + atob(chunk) + bytes.slice(-12));
+    };
+  }, background.toString("base64"));
+  const delivery = await mockFeedbackDelivery(page);
+  await page.goto("/training/vscode-basics.guided");
+  await waitForTrainingReady(page);
+  await page.getByRole("button", { name: "Ich habe ein Problem" }).click();
+  const dialog = page.getByRole("dialog", { name: "Problem melden" });
+  await expect(
+    dialog.getByRole("img", { name: "Vorschau des aufgenommenen Trainings-Screenshots" }),
+  ).toBeVisible();
+  await dialog.getByRole("textbox").fill("Synthetischer Test der automatischen Bildzustellung");
+  await dialog.getByRole("button", { name: "Problemmeldung senden" }).click();
+  await expect(dialog.getByRole("status")).toContainText(
+    "Automatischer Screenshot wurde mitgesendet",
+  );
+  await expect(dialog).toContainText(`feedback-ref:${"a".repeat(64)}`);
+  expect(delivery.uploads()).toBe(1);
+  expect(delivery.issues()).toBe(1);
+});
+
+test("Fehlgeschlagener Bildversand ist eindeutig und wird mit derselben Meldung wiederholt", async ({
+  page,
+}) => {
+  const delivery = await mockFeedbackDelivery(page, true);
+  await page.goto("/training/vscode-basics.guided");
+  await waitForTrainingReady(page);
+  await page.getByRole("button", { name: "Ich habe ein Problem" }).click();
+  const dialog = page.getByRole("dialog", { name: "Problem melden" });
+  await expect(
+    dialog.getByRole("img", { name: "Vorschau des aufgenommenen Trainings-Screenshots" }),
+  ).toBeVisible();
+  await dialog.getByRole("textbox").fill("Synthetischer Test des sicheren Bild-Retry");
+  await dialog.getByRole("button", { name: "Problemmeldung senden" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Der Screenshot ist noch nicht bestätigt");
+  await expect(dialog.getByRole("button", { name: "Erneut senden", exact: true })).toBeVisible();
+  expect(delivery.issues()).toBe(0);
+  await dialog.getByRole("button", { name: "Erneut senden", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText(
+    "Automatischer Screenshot wurde mitgesendet",
+  );
+  expect(delivery.ids).toHaveLength(2);
+  expect(delivery.ids[0]).toBe(delivery.ids[1]);
+  expect(delivery.uploads()).toBe(2);
+  expect(delivery.issues()).toBe(1);
+});
+
+test("Bewusst entferntes Bild wird als Versand ohne Screenshot bestätigt", async ({ page }) => {
+  const delivery = await mockFeedbackDelivery(page);
+  await page.goto("/training/vscode-basics.guided");
+  await waitForTrainingReady(page);
+  await page.getByRole("button", { name: "Ich habe ein Problem" }).click();
+  const dialog = page.getByRole("dialog", { name: "Problem melden" });
+  await expect(
+    dialog.getByRole("img", { name: "Vorschau des aufgenommenen Trainings-Screenshots" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Screenshot verwerfen" }).click();
+  await dialog.getByRole("textbox").fill("Synthetischer Bericht ohne Bild");
+  await dialog.getByRole("button", { name: "Problemmeldung senden" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Ohne Screenshot gesendet");
+  await expect(dialog.getByRole("status")).not.toContainText("Screenshot wurde mitgesendet");
+  expect(delivery.uploads()).toBe(0);
+  expect(delivery.issues()).toBe(1);
+});
 
 async function readFeedbackRecords(page: Page): Promise<unknown[]> {
   return page.evaluate((storageKey) => {
@@ -268,7 +396,7 @@ test("Screenshot wird vor dem Dialog als PNG vorbereitet und kann vor Versand en
   const uploadedImage = validateScreenshot(await preview.getAttribute("src"));
   expect(uploadedImage.width).toBeGreaterThan(0);
   expect(uploadedImage.height).toBeGreaterThan(0);
-  await expect(dialog).toContainText("wird beim Senden beigefügt");
+  await expect(dialog).toContainText("Bereit zum Mitsenden");
 
   await dialog.getByRole("button", { name: "Screenshot verwerfen" }).click();
   await expect(preview).toHaveCount(0);

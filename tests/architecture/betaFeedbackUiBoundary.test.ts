@@ -16,7 +16,7 @@ test("feedback capture uses authenticated beta delivery while preserving local f
   assert.match(capture, /persistBetaFeedback/);
   assert.match(capture, /retryBetaFeedback/);
   assert.doesNotMatch(capture, /saveFeedbackRecord\(/);
-  assert.match(capture, /Feedback an die Beta-Inbox gesendet/);
+  assert.match(capture, /feedbackConfirmation\(issue, screenshotStatus\)/);
   assert.match(capture, /Nutzer- und\s+Mandantenzuordnung erfolgen\s+serverseitig/);
   assert.match(submission, /saveFeedbackRecord\(/);
   assert.match(submission, /return retryBetaFeedback\(record\)/);
@@ -46,6 +46,6 @@ test("selected screenshot delivery precedes issue creation and failures preserve
     delivery.indexOf("await services.attachments.store(record)") <
       delivery.indexOf("await services.createIssue(record)"),
   );
-  assert.match(delivery, /Screenshot wurde noch nicht bestätigt/);
+  assert.match(delivery, /Der Screenshot ist noch nicht bestätigt/);
   assert.match(submission, /options: SaveFeedbackOptions/);
 });

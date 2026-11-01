@@ -1,4 +1,5 @@
 import type { FeedbackScreenshotAttachment } from "@/lib/feedbackStore";
+import { normalizeScreenshotPng } from "./feedbackPng";
 
 const MAX_CAPTURE_WIDTH = 1280;
 const MAX_CAPTURE_HEIGHT = 900;
@@ -248,7 +249,7 @@ export async function captureTrainingSurfaceScreenshot(): Promise<FeedbackScreen
   return {
     kind: "screenshot",
     mediaType: "image/png",
-    dataUrl,
+    dataUrl: normalizeScreenshotPng(dataUrl),
     width: canvas.width,
     height: canvas.height,
     capturedArea: "training-surface",

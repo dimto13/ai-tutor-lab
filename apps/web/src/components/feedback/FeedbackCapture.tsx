@@ -2,7 +2,11 @@ import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Download, MessageSquareWarning, Trash2, X } from "lucide-react";
 import { captureTrainingSurfaceScreenshot } from "@/lib/feedbackScreenshot";
-import { feedbackConfirmation, type FeedbackIssueReference } from "@/lib/feedbackIssue";
+import {
+  feedbackConfirmation,
+  type FeedbackIssueReference,
+  type FeedbackScreenshotStatus,
+} from "@/lib/feedbackIssue";
 import { persistBetaFeedback, retryBetaFeedback } from "@/lib/betaFeedbackSubmission";
 import {
   acknowledgeFeedbackNotice,
@@ -27,7 +31,10 @@ interface FeedbackCaptureProps {
   initialKind?: FeedbackKind;
   initialScreenshot?: FeedbackScreenshotAttachment | null;
   /** Runs when the dialog closes after a delivered submission, so its confirmation stays visible. */
-  onSubmitted?: (issue?: FeedbackIssueReference) => void;
+  onSubmitted?: (
+    issue?: FeedbackIssueReference,
+    screenshotStatus?: FeedbackScreenshotStatus,
+  ) => void;
 }
 
 const problemKinds: Array<{ value: FeedbackKind; label: string }> = [
@@ -64,6 +71,7 @@ export function FeedbackCapture({
   const [screenshot, setScreenshot] = useState<FeedbackScreenshotAttachment | null>(null);
   const [screenshotBusy, setScreenshotBusy] = useState(false);
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const [screenshotStatus, setScreenshotStatus] = useState<FeedbackScreenshotStatus>();
 
   const resetTransientState = () => {
     setText("");
@@ -77,6 +85,7 @@ export function FeedbackCapture({
     setScreenshot(null);
     setScreenshotBusy(false);
     setScreenshotError(null);
+    setScreenshotStatus(undefined);
   };
 
   const changeOpen = (nextOpen: boolean) => {
@@ -96,7 +105,7 @@ export function FeedbackCapture({
     }
     ++captureGeneration.current;
     setOpen(false);
-    if (delivered) onSubmitted?.(issue);
+    if (delivered) onSubmitted?.(issue, screenshotStatus);
     resetTransientState();
   };
 
@@ -122,6 +131,7 @@ export function FeedbackCapture({
             );
 
       setRecordCount(loadFeedbackRecords().length);
+      setScreenshotStatus(result.screenshotStatus);
       if (!result.ok) {
         setPendingRecord(result.record);
         setSaveError(result.error);
@@ -236,11 +246,13 @@ export function FeedbackCapture({
                       type="radio"
                       name="feedback-kind"
                       value={option.value}
+                      disabled={submitting || saved}
                       checked={kind === option.value}
                       onChange={() => {
                         setKind(option.value);
                         setPendingRecord(null);
                         setSaved(false);
+                        setScreenshotStatus(undefined);
                       }}
                       className="mt-0.5 accent-[var(--platform-accent)]"
                     />
@@ -256,11 +268,13 @@ export function FeedbackCapture({
               ? "Was ist passiert oder was sollte besser funktionieren?"
               : "Dein Feedback"}
             <textarea
+              disabled={submitting || saved}
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
                 setPendingRecord(null);
                 setSaved(false);
+                setScreenshotStatus(undefined);
               }}
               rows={4}
               placeholder={
@@ -286,11 +300,11 @@ export function FeedbackCapture({
           <div className="mt-4 rounded-lg border border-border bg-card/70 p-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <p className="text-[12px] font-medium text-foreground">Optionaler Screenshot</p>
+                <p className="text-[12px] font-medium text-foreground">Automatischer Screenshot</p>
                 <p className="mt-0.5 max-w-md text-[11px] leading-relaxed text-muted-foreground">
-                  Die Trainingsfläche wurde vor dem Öffnen dieser Maske aufgenommen. Texteingaben
-                  sind ausgeblendet. Beim Senden wird das Bild geschützt beigefügt. Du kannst es
-                  vorher entfernen; Desktop und andere Fenster werden nie erfasst.
+                  Wir nehmen die sichtbare Trainingsfläche automatisch auf. Texteingaben sind
+                  ausgeblendet. Die Vorschau wird beim Senden geschützt beigefügt; du kannst sie
+                  vorher entfernen. Desktop und andere Fenster werden nie erfasst.
                 </p>
               </div>
             </div>
@@ -305,12 +319,17 @@ export function FeedbackCapture({
                 />
                 <figcaption className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
                   <span>
-                    Vorschau · {screenshot.width} × {screenshot.height}px · wird beim Senden
-                    beigefügt
+                    {screenshotStatus === "confirmed"
+                      ? "Bestätigt mitgesendet"
+                      : screenshotStatus === "unconfirmed"
+                        ? "Versand noch nicht bestätigt"
+                        : "Bereit zum Mitsenden"}
+                    {" · "}
+                    {screenshot.width} × {screenshot.height}px
                   </span>
                   <button
                     type="button"
-                    disabled={submitting || pendingRecord !== null}
+                    disabled={submitting || pendingRecord !== null || saved}
                     onClick={() => setScreenshot(null)}
                     className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[10px] text-foreground hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -329,9 +348,7 @@ export function FeedbackCapture({
 
           {saved ? (
             <div role="status" className="mt-3 text-[12px] text-success">
-              {issue
-                ? feedbackConfirmation(issue)
-                : "Feedback an die Beta-Inbox gesendet. Dein Trainingsfortschritt bleibt unverändert."}
+              {feedbackConfirmation(issue, screenshotStatus)}
               {issue ? <FeedbackReceipt issue={issue} /> : null}
             </div>
           ) : null}
@@ -345,14 +362,18 @@ export function FeedbackCapture({
             <button
               type="button"
               onClick={() => void submit()}
-              disabled={!text.trim() || submitting || screenshotBusy}
+              disabled={!text.trim() || submitting || screenshotBusy || saved}
               className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {submitting
                 ? "Wird gesendet …"
-                : problemFlow
-                  ? "Problemmeldung senden"
-                  : "Feedback senden"}
+                : saved
+                  ? "Gesendet"
+                  : pendingRecord
+                    ? "Erneut senden"
+                    : problemFlow
+                      ? "Problemmeldung senden"
+                      : "Feedback senden"}
             </button>
             <Dialog.Close asChild>
               <button
@@ -360,7 +381,7 @@ export function FeedbackCapture({
                 disabled={submitting}
                 className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:border-ring disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Abbrechen
+                {saved ? "Schließen" : "Abbrechen"}
               </button>
             </Dialog.Close>
             <button
