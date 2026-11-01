@@ -1,7 +1,7 @@
 import { createBetaFeedbackIssue, submitBetaFeedback } from "../adapters/betaFeedbackClient";
 import { feedbackAttachments } from "../adapters/feedbackAttachmentService";
 import { deliverFeedback } from "./feedbackDelivery";
-import type { FeedbackIssueReference } from "./feedbackIssue";
+import type { FeedbackIssueReference, FeedbackScreenshotStatus } from "./feedbackIssue";
 import {
   saveFeedbackRecord,
   type FeedbackContextSnapshot,
@@ -11,8 +11,19 @@ import {
 } from "./feedbackStore";
 
 export type BetaFeedbackPersistResult =
-  | { ok: true; record: FeedbackRecord; duplicate: boolean; issue?: FeedbackIssueReference }
-  | { ok: false; record: FeedbackRecord | null; error: string };
+  | {
+      ok: true;
+      record: FeedbackRecord;
+      duplicate: boolean;
+      issue?: FeedbackIssueReference;
+      screenshotStatus: FeedbackScreenshotStatus;
+    }
+  | {
+      ok: false;
+      record: FeedbackRecord | null;
+      error: string;
+      screenshotStatus: FeedbackScreenshotStatus;
+    };
 
 /**
  * Retries delivery of the same local record. Reusing its stable client id keeps
@@ -46,7 +57,12 @@ export async function persistBetaFeedback(
   try {
     record = saveFeedbackRecord(source, text, context, options);
   } catch {
-    return { ok: false, record: null, error: "Feedback konnte nicht lokal gesichert werden." };
+    return {
+      ok: false,
+      record: null,
+      error: "Feedback konnte nicht lokal gesichert werden.",
+      screenshotStatus: options.screenshot ? "unconfirmed" : "none",
+    };
   }
 
   return retryBetaFeedback(record);

@@ -1,6 +1,31 @@
 import { generateClient } from "aws-amplify/data";
 import type { Schema } from "../../../../amplify/data/resource";
 import type { FeedbackAttachmentService } from "../lib/feedbackAttachmentService";
+import { normalizeScreenshotPng } from "../lib/feedbackPng.ts";
+
+interface ScreenshotClient {
+  storeBetaFeedbackScreenshot(args: { clientId: string; dataUrl: string }): Promise<{
+    data?: boolean | null;
+    errors?: readonly unknown[];
+  }>;
+}
+
+/** Also repairs retries of older locally saved Safari captures, with the same client id. */
+export async function storeFeedbackScreenshotWithClient(
+  client: ScreenshotClient,
+  record: Parameters<FeedbackAttachmentService["store"]>[0],
+): Promise<boolean> {
+  if (!record.screenshot) return true;
+  try {
+    const { data, errors } = await client.storeBetaFeedbackScreenshot({
+      clientId: record.id,
+      dataUrl: normalizeScreenshotPng(record.screenshot.dataUrl),
+    });
+    return data === true && !errors?.length;
+  } catch {
+    return false;
+  }
+}
 
 let client: ReturnType<typeof generateClient<Schema>> | null = null;
 function feedbackClient() {
@@ -12,11 +37,7 @@ export const feedbackAttachments: FeedbackAttachmentService = {
   async store(record) {
     if (!record.screenshot) return true;
     try {
-      const { data, errors } = await feedbackClient().mutations.storeBetaFeedbackScreenshot({
-        clientId: record.id,
-        dataUrl: record.screenshot.dataUrl,
-      });
-      return data === true && !errors?.length;
+      return await storeFeedbackScreenshotWithClient(feedbackClient().mutations, record);
     } catch {
       return false;
     }
