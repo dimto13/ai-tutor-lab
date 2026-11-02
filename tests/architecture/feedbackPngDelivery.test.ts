@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { crc32 } from "node:zlib";
+import type {
+  AttributeValue,
+  GetItemCommandInput,
+  QueryCommandInput,
+  UpdateItemCommandInput,
+} from "@aws-sdk/client-dynamodb";
 import { normalizeScreenshotPng } from "../../apps/web/src/lib/feedbackPng.ts";
 import { deliverFeedback } from "../../apps/web/src/lib/feedbackDelivery.ts";
 import { feedbackConfirmation } from "../../apps/web/src/lib/feedbackIssue.ts";
 import { storeFeedbackScreenshotWithClient } from "../../apps/web/src/adapters/feedbackAttachmentService.ts";
 import type { FeedbackRecord } from "../../apps/web/src/lib/feedbackStore.ts";
 import { validateScreenshot } from "../../amplify/functions/feedback-issue/screenshot.js";
+import { createFeedbackIssueHandler } from "../../amplify/functions/feedback-issue/handler.js";
 
 // Actual synthetic WebKit 26.5 canvas output: sRGB + sBIT, 24x12 RGBA pixels.
 const webkitPng =
@@ -23,11 +30,13 @@ function chunks(dataUrl: string) {
   return result;
 }
 
-function withChunk(name: string) {
+function withChunk(name: string, data = Buffer.alloc(0)) {
   const png = Buffer.from(webkitPng.split(",")[1]!, "base64");
-  const chunk = Buffer.alloc(12);
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length);
   chunk.write(name, 4);
-  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8)), 8);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
   return (
     "data:image/png;base64," +
     Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString("base64")
@@ -61,9 +70,9 @@ function record(dataUrl = webkitPng): FeedbackRecord {
   };
 }
 
-test("real WebKit PNG is normalized for the unchanged server without altering pixels or accepted retry hashes", () => {
-  assert.throws(() => validateScreenshot(webkitPng), /Invalid screenshot/);
+test("raw legacy WebKit and browser-normalized PNGs have the same validated stored bytes and retry hash", () => {
   const normalized = normalizeScreenshotPng(webkitPng);
+  assert.deepEqual(validateScreenshot(webkitPng), validateScreenshot(normalized));
   assert.equal(validateScreenshot(normalized).width, 24);
   assert.equal(validateScreenshot(normalized).height, 12);
   assert.deepEqual(
@@ -78,6 +87,103 @@ test("real WebKit PNG is normalized for the unchanged server without altering pi
   assert.equal(
     validateScreenshot(normalizeScreenshotPng(normalized)).hash,
     validateScreenshot(normalized).hash,
+  );
+});
+
+test("server strips optional metadata only after checking its CRC and still rejects unknown critical chunks", () => {
+  const expected = validateScreenshot(normalizeScreenshotPng(webkitPng));
+  const withText = withChunk("tEXt", Buffer.from("Comment\0synthetic-private-metadata"));
+  assert.deepEqual(validateScreenshot(withText), expected);
+  assert.doesNotMatch(
+    Buffer.from(validateScreenshot(withText).encoded, "base64").toString(),
+    /synthetic-private-metadata|sBIT|tEXt/,
+  );
+  assert.throws(() => validateScreenshot(withChunk("ABCD")), /Invalid screenshot/);
+  const invalidName = Buffer.from(withChunk("tEXt").split(",")[1]!, "base64");
+  const textChunk = invalidName.indexOf(Buffer.from("tEXt"));
+  invalidName[textChunk] = invalidName[textChunk]! | 0x80;
+  invalidName.writeUInt32BE(crc32(invalidName.subarray(textChunk, textChunk + 4)), textChunk + 4);
+  assert.throws(
+    () => validateScreenshot("data:image/png;base64," + invalidName.toString("base64")),
+    /Invalid screenshot/,
+  );
+  const corrupted = Buffer.from(webkitPng.split(",")[1]!, "base64");
+  const sbit = corrupted.indexOf(Buffer.from("sBIT"));
+  corrupted[sbit + 4] = corrupted[sbit + 4]! ^ 1;
+  assert.throws(
+    () => validateScreenshot("data:image/png;base64," + corrupted.toString("base64")),
+    /Invalid screenshot/,
+  );
+});
+
+test("legacy upload through the real handler and a new-client retry expose the same sanitized image to authorized triage", async () => {
+  type Input = GetItemCommandInput & UpdateItemCommandInput & QueryCommandInput;
+  const stored: Record<string, AttributeValue> = {
+    userId: { S: "user-a" },
+    tenantId: { S: "tenant-a" },
+    kind: { S: "problem" },
+    text: { S: "synthetic report" },
+    scenarioId: { S: "vscode-basics.guided" },
+    mode: { S: "guided" },
+    expiresAtEpochSeconds: { N: "9999999999" },
+  };
+  const writes: Input[] = [];
+  const handler = createFeedbackIssueHandler({
+    env: { FEEDBACK_TABLE_NAME: "inbox" },
+    now: () => 1000,
+    async send(command: { input: Input; constructor: { name: string } }) {
+      if (command.constructor.name === "GetItemCommand") return { Item: { ...stored } };
+      if (command.constructor.name === "QueryCommand") return { Items: [{ ...stored }] };
+      const values = command.input.ExpressionAttributeValues!;
+      if (stored["screenshotHash"]?.S && stored["screenshotHash"].S !== values[":hash"]!.S)
+        throw new Error("ConditionalCheckFailed");
+      for (const [field, value] of [
+        ["screenshotPng", ":png"],
+        ["screenshotHash", ":hash"],
+        ["issueReference", ":reference"],
+      ])
+        stored[field!] = values[value!]!;
+      writes.push(command.input);
+      return {};
+    },
+  });
+  const identity = { sub: "user-a", groups: ["tenant:tenant-a"] };
+  const upload = (args: { clientId: string; dataUrl: string }) =>
+    handler({
+      identity,
+      info: { fieldName: "storeBetaFeedbackScreenshot" },
+      arguments: args,
+    });
+  const original = record();
+  assert.equal(await upload({ clientId: original.id, dataUrl: webkitPng }), true);
+  const firstHash = stored["screenshotHash"]!.S;
+  assert.equal(
+    await storeFeedbackScreenshotWithClient(
+      {
+        async storeBetaFeedbackScreenshot(args) {
+          return { data: await upload(args) };
+        },
+      },
+      original,
+    ),
+    true,
+  );
+  assert.equal(writes.length, 2);
+  assert.equal(stored["screenshotHash"]!.S, firstHash);
+  const report = await handler({
+    identity: { ...identity, groups: [...identity.groups, "role:tenant_admin"] },
+    info: { fieldName: "readBetaFeedbackReport" },
+    arguments: { reference: stored["issueReference"]!.S },
+  });
+  assert.equal(report.screenshotDataUrl, normalizeScreenshotPng(webkitPng));
+  assert.equal(report.text, original.text);
+  await assert.rejects(
+    handler({
+      identity,
+      info: { fieldName: "readBetaFeedbackReport" },
+      arguments: { reference: report.reference },
+    }),
+    /Report unavailable/,
   );
 });
 
