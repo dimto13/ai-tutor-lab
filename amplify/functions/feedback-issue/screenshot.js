@@ -6,7 +6,7 @@ const MAX_BYTES = 192_000;
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const PREFIX = "data:image/png;base64,";
 
-/** Accept only bounded, non-interlaced RGB/RGBA PNGs, including their checksums/scanlines. */
+/** Validate bounded RGB/RGBA PNGs, then discard optional metadata before storage. */
 export function validateScreenshot(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith(PREFIX) || dataUrl.length > 256_022)
     throw new Error("Invalid screenshot");
@@ -26,13 +26,16 @@ export function validateScreenshot(dataUrl) {
   let channels = 0;
   let ended = false;
   const compressed = [];
+  const retained = [PNG_SIGNATURE];
+  let removedMetadata = false;
   while (offset + 12 <= png.length) {
     const length = png.readUInt32BE(offset);
     const end = offset + 12 + length;
     if (end > png.length) throw new Error("Invalid screenshot");
-    const name = png.toString("ascii", offset + 4, offset + 8);
+    const name = png.toString("latin1", offset + 4, offset + 8);
     if (crc32(png.subarray(offset + 4, end - 4)) !== png.readUInt32BE(end - 4))
       throw new Error("Invalid screenshot");
+    let retain = true;
     if (offset === 8) {
       if (name !== "IHDR" || length !== 13) throw new Error("Invalid screenshot");
       width = png.readUInt32BE(offset + 8);
@@ -56,9 +59,13 @@ export function validateScreenshot(dataUrl) {
       if (length !== 0 || end !== png.length) throw new Error("Invalid screenshot");
       ended = true;
     } else if (!["sRGB", "gAMA", "cHRM", "pHYs"].includes(name)) {
-      // No embedded text, external profiles or active document formats.
-      throw new Error("Invalid screenshot");
+      // Older Safari tabs send sBIT and other optional metadata unchanged.
+      // Check even discarded chunks' CRCs; never discard an unknown critical chunk.
+      if (!/^[a-z][A-Za-z]{3}$/.test(name)) throw new Error("Invalid screenshot");
+      retain = false;
+      removedMetadata = true;
     }
+    if (retain) retained.push(png.subarray(offset, end));
     offset = end;
   }
   if (!ended || offset !== png.length || compressed.length === 0)
@@ -69,7 +76,15 @@ export function validateScreenshot(dataUrl) {
   for (let row = 0; row < height; row++) {
     if (pixels[row * stride] > 4) throw new Error("Invalid screenshot");
   }
-  return { encoded, width, height, hash: createHash("sha256").update(png).digest("hex") };
+  // No embedded text/profiles reach the inbox. Already accepted images retain
+  // their exact bytes/hash; raw Safari and browser-normalized retries agree.
+  const image = removedMetadata ? Buffer.concat(retained) : png;
+  return {
+    encoded: image.toString("base64"),
+    width,
+    height,
+    hash: createHash("sha256").update(image).digest("hex"),
+  };
 }
 
 export async function storeScreenshot({ send, table, key, caller, marker, now }, dataUrl) {
