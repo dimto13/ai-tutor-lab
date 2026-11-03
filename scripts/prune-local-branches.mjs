@@ -52,7 +52,7 @@ function git(repo, args, { allowFailure = false } = {}) {
     return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe" }).trim();
   } catch (error) {
     if (allowFailure) return null;
-    throw new Error(`git ${args.join(" ")}: ${(error.stderr ?? error.message).trim()}`);
+    throw new Error(`git ${args.join(" ")}: ${error.stderr?.trim() || error.message}`);
   }
 }
 
@@ -127,6 +127,8 @@ export function runPrune({
   git(repo, ["fetch", "--prune", "--quiet", "origin"]);
   if (apply) git(repo, ["worktree", "prune"]);
   const checkedOut = checkedOutBranches(repo);
+  // Ohne beschreibbare Restore-Datei wird gar nicht erst geloescht.
+  if (apply) mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const results = [];
 
   for (const { branch, sha } of localBranches(repo)) {
@@ -142,13 +144,13 @@ export function runPrune({
         isContained: (localSha, head, number) => containedIn(repo, localSha, head, number),
       });
       if (decision.remove && apply) {
-        git(repo, ["branch", "-D", "--quiet", branch]);
-        mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+        // Erst vermerken, dann loeschen: Scheitert das Schreiben, bleibt der Branch stehen.
         appendFileSync(
           path.join(stateDir, PRUNE_POLICY.restoreFile),
           `${now().toISOString()}\t${branch}\t${sha}\t#${decision.pull.number}\t${decision.pull.state}\n`,
           { mode: 0o600 },
         );
+        git(repo, ["branch", "-D", "--quiet", branch]);
       }
       if (decision.remove) {
         log(`gelöscht ${branch} (${sha}, ${decision.reason})${apply ? "" : " [dry-run]"}`);
@@ -176,12 +178,16 @@ function parseArgs(argv) {
   const options = { apply: false, repo: process.cwd(), stateDir: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--apply") options.apply = true;
-    else if (arg === "--repo") options.repo = argv[(index += 1)];
-    else if (arg === "--state") options.stateDir = argv[(index += 1)];
-    else throw new Error(`Unbekanntes Argument: ${arg}`);
+    if (arg === "--apply") {
+      options.apply = true;
+      continue;
+    }
+    if (arg !== "--repo" && arg !== "--state") throw new Error(`Unbekanntes Argument: ${arg}`);
+    const value = argv[(index += 1)];
+    if (!value || value.startsWith("--")) throw new Error(`${arg} braucht einen Pfad.`);
+    if (arg === "--repo") options.repo = value;
+    else options.stateDir = value;
   }
-  if (!options.repo) throw new Error("--repo braucht einen Pfad.");
   options.stateDir ??= path.join(options.repo, ".git", "branch-prune");
   return options;
 }

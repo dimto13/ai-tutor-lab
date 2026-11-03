@@ -13,12 +13,13 @@ set -Eeuo pipefail
 export PATH=/home/tobi/skripte/ai-tutor-lab-jenkins/toolchain/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
 umask 077
 state_dir=/home/tobi/skripte/ai-tutor-lab-jenkins/state
-script_sha=$(gh api "repos/dimto13/ai-tutor-lab/commits/$1" --jq .sha)
+script_sha=$(gh api "repos/dimto13/ai-tutor-lab/commits/$1" --jq .sha </dev/null)
 echo "Prune host: $(hostname); user: $(id -un); script SHA: $script_sha"
 script=$(mktemp --suffix=.mjs)
 trap 'rm -f "$script"' EXIT
-gh api --method GET repos/dimto13/ai-tutor-lab/contents/scripts/prune-local-branches.mjs -f "ref=$script_sha" --jq .content | base64 --decode > "$script"
-timeout --signal=TERM --kill-after=10s 8m node "$script" --apply --repo /home/tobi/skripte/ai-tutor-lab --state "$state_dir"
+# bash liest dieses Skript von stdin; kein Befehl darf den Rest davon mitlesen.
+gh api --method GET repos/dimto13/ai-tutor-lab/contents/scripts/prune-local-branches.mjs -f "ref=$script_sha" --jq .content </dev/null | base64 --decode > "$script"
+timeout --signal=TERM --kill-after=10s 8m node "$script" --apply --repo /home/tobi/skripte/ai-tutor-lab --state "$state_dir" </dev/null
 RMI_PRUNE
 `;
 

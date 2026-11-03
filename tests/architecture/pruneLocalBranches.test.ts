@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -241,6 +241,49 @@ test("ein Fehler bei einem Branch ueberspringt nur diesen", () => {
   assert.ok(!branches(repo.work).includes("chat1/2-merged"));
 });
 
+test("ohne Restore-Eintrag wird nicht geloescht", () => {
+  const repo = fixture("restore");
+  git(repo.work, "branch", "chat1/1-merged", repo.base);
+  const listPulls = () => [{ number: 1, state: "MERGED", headRefOid: repo.base }];
+
+  // Der Eintrag laesst sich nicht schreiben: Der Branch bleibt, der Lauf meldet den Fehler.
+  const stateDir = path.join(repo.root, "state");
+  mkdirSync(path.join(stateDir, PRUNE_POLICY.restoreFile), { recursive: true });
+  const [result] = runPrune({
+    repo: repo.work,
+    stateDir,
+    apply: true,
+    listPulls,
+    log: () => {},
+  }).filter((entry) => entry.branch === "chat1/1-merged");
+  assert.match(result?.error ?? "", /EISDIR/);
+  assert.ok(branches(repo.work).includes("chat1/1-merged"));
+
+  // Das State-Verzeichnis selbst fehlt und ist nicht anlegbar: Es wird gar nicht erst geprueft.
+  const blocked = path.join(repo.root, "blocked");
+  writeFileSync(blocked, "");
+  assert.throws(() =>
+    runPrune({
+      repo: repo.work,
+      stateDir: path.join(blocked, "state"),
+      apply: true,
+      listPulls,
+      log: () => {},
+    }),
+  );
+  assert.ok(branches(repo.work).includes("chat1/1-merged"));
+});
+
+test("ein Pfad-Argument ohne Wert bricht ab, statt still auf den Standard zu fallen", () => {
+  for (const args of [["--state"], ["--repo"], ["--state", "--apply"]]) {
+    const run = spawnSync(process.execPath, ["scripts/prune-local-branches.mjs", ...args], {
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1, args.join(" "));
+    assert.match(run.stderr, /braucht einen Pfad/);
+  }
+});
+
 // --- Jenkins-Job ----------------------------------------------------------------------------
 
 test("der Jenkins-Job laeuft nur auf rmi, stuendlich und mit Skript aus einem exakten Ref", () => {
@@ -265,7 +308,14 @@ test("der Jenkins-Job laeuft nur auf rmi, stuendlich und mit Skript aus einem ex
   assert.match(config, /\[\[ "\$\(hostname\)" == rmi \]\] \|\| \{ echo RMI_ONLY; exit 1; \}/);
   assert.match(config, /contents\/scripts\/prune-local-branches\.mjs -f "ref=\$script_sha"/);
   assert.match(config, /mktemp --suffix=\.mjs/);
-  assert.match(config, /--apply --repo \/home\/tobi\/skripte\/ai-tutor-lab --state "\$state_dir"/);
+  assert.match(
+    config,
+    /--apply --repo \/home\/tobi\/skripte\/ai-tutor-lab --state "\$state_dir" &lt;\/dev\/null/,
+  );
+  // bash liest das Remote-Skript von stdin; jeder gh-Aufruf darin liest von /dev/null.
+  for (const line of config.split("\n").filter((entry) => /\bgh api\b/.test(entry))) {
+    assert.match(line, /--jq \.\w+ &lt;\/dev\/null/, line);
+  }
   // Die Worker-Checkouts aus docs/31 sind Evidence und kein Ziel des Aufraeumens.
   assert.doesNotMatch(config, /workspaces/);
   assert.doesNotMatch(config, /\bmsi\b|\/media\/tobi\/|\.bashrc/);
