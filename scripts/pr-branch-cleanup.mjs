@@ -111,12 +111,15 @@ export async function runCleanup(client, context) {
   // Ende als fehlerhaft.
   const results = [];
   for (const raw of closed) {
-    const item = normalizeItem(raw);
+    let item = normalizeItem(raw);
     try {
       const pull = await client.getPull(item.number);
+      // Ob gemergt wurde, sagt das vollstaendige PR-Objekt, nicht der Eintrag der Issue-Liste.
+      item = { ...item, merged: Boolean(pull.merged_at) };
       const comments = item.merged ? [] : await client.listComments(item.number);
       const sameRepository = pull.head?.repo?.full_name === context.repository;
-      const branchSha = sameRepository ? await client.getBranchSha(pull.head.ref) : null;
+      const branchSha =
+        sameRepository && pull.head?.ref ? await client.getBranchSha(pull.head.ref) : null;
       const decision = decideBranchCleanup({
         item,
         pull,

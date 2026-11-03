@@ -32,6 +32,7 @@ type Raw = {
 
 type Pull = {
   number: number;
+  merged_at?: string | null;
   head: { ref: string; sha: string; repo: { full_name: string } | null };
   base: { ref: string; repo: { default_branch: string } };
 };
@@ -180,7 +181,12 @@ function fakeRepository(items: Raw[], pulls: Pull[], options: { openPulls?: Pull
     getPull: async (number: number) => {
       const pull = pulls.find((candidate) => candidate.number === number);
       if (!pull) throw Object.assign(new Error("HTTP 502"), { status: 502 });
-      return structuredClone(pull);
+      // Wie bei GitHub traegt das PR-Objekt den Merge-Zeitpunkt selbst.
+      const listed = items.find((item) => item.number === number)?.pull_request?.merged_at ?? null;
+      return {
+        ...structuredClone(pull),
+        merged_at: pull.merged_at === undefined ? listed : pull.merged_at,
+      };
     },
     listComments: async (number: number) => comments.get(number) ?? [],
     getBranchSha: async (branch: string) => branches.get(branch) ?? null,
@@ -229,6 +235,23 @@ test("der Lauf loescht nur freigegebene Branches geschlossener PRs", async () =>
     results.map((result) => result.item.number),
     [10, 11, 12],
   );
+});
+
+test("der Merge-Status kommt aus dem PR-Objekt, nicht aus der Issue-Liste", async () => {
+  // Die Issue-Liste fuehrt #10 noch als ungemergt, das PR-Objekt ist massgeblich.
+  const repo = fakeRepository(
+    [closedPull({ number: 10 }), mergedPull(11)],
+    [
+      { ...pullFor(10, "chat1/10-fix"), merged_at: closedAt },
+      { ...pullFor(11, "chat1/11-fix"), merged_at: null },
+    ],
+  );
+  const { value } = context();
+  const results = await runCleanup(repo.client, value);
+
+  assert.deepEqual(repo.deletes, ["chat1/10-fix"]);
+  assert.equal(results[0]?.decision?.reason, "gemergt");
+  assert.equal(results[1]?.decision?.reason, "Abschlussgrund fehlt");
 });
 
 test("ohne --apply wird nichts geloescht", async () => {
