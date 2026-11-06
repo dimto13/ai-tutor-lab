@@ -38,7 +38,16 @@ function messageOf(error: unknown): string {
     : "Das Nutzerprofil konnte nicht gespeichert werden.";
 }
 
-export function UserProfileProvider({ children }: { children: ReactNode }) {
+export function UserProfileProvider({
+  children,
+  repository: injectedRepository,
+}: {
+  children: ReactNode;
+  repository?: UserProfileRepository;
+}) {
+  // A stable injected repository is used only by deterministic browser tests.
+  // Production continues to use the module-scoped repository unchanged.
+  const activeRepository = injectedRepository ?? repository;
   const auth = useAuth();
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
   const [status, setStatus] = useState<UserProfileContextValue["status"]>("idle");
@@ -53,7 +62,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   );
 
   const load = useCallback(
-    async (activeRepository: UserProfileRepository = repository) => {
+    async () => {
       if (!subject) {
         setProfile(null);
         setStatus("idle");
@@ -73,7 +82,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
         setError(messageOf(cause));
       }
     },
-    [subject],
+    [activeRepository, subject],
   );
 
   useEffect(() => {
@@ -95,7 +104,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
 
       setError(null);
       try {
-        const saved = await repository.save(subject, { displayName: normalized }, expectedRevision);
+        const saved = await activeRepository.save(subject, { displayName: normalized }, expectedRevision);
         setProfile(saved);
         setStatus("ready");
       } catch (cause) {
@@ -111,7 +120,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
         throw new Error(message);
       }
     },
-    [load, profile, status, subject],
+    [activeRepository, load, profile, status, subject],
   );
 
   const displayName =
