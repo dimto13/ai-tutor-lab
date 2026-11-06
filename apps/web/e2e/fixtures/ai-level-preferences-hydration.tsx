@@ -6,10 +6,7 @@ import {
   UserPreferencesProvider,
   useUserPreferences,
 } from "../../src/profile/UserPreferencesContext";
-import {
-  UserProfileProvider,
-  useUserProfile,
-} from "../../src/profile/UserProfileContext";
+import { UserProfileProvider, useUserProfile } from "../../src/profile/UserProfileContext";
 import type {
   UserProfileRecord,
   UserProfileRepository,
@@ -43,7 +40,9 @@ const profileRepository: UserProfileRepository = {
     if (activeSubject.userId !== subject.userId || activeSubject.tenantId !== subject.tenantId) {
       return Promise.reject(new Error("Unexpected synthetic profile subject"));
     }
-    return profileMode === "deferred" ? profileDeferred : Promise.resolve(profileRecord(activeSubject));
+    return profileMode === "deferred"
+      ? profileDeferred
+      : Promise.resolve(profileRecord(activeSubject));
   },
   async save() {
     throw new Error("Synthetic profile hydration fixture forbids writes");

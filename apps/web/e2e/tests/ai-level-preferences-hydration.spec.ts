@@ -81,7 +81,9 @@ test("saved profile name hydrates an already-open settings dialog", async ({ pag
   await visitFixture(page, "ready", "deferred");
   await expect(page.getByTestId("profile-status")).toHaveText("loading");
   await openSettings(page);
-  const name = page.getByRole("dialog", { name: "Einstellungen" }).getByRole("textbox", { name: "Name" });
+  const name = page
+    .getByRole("dialog", { name: "Einstellungen" })
+    .getByRole("textbox", { name: "Name" });
   await expect(name).toHaveValue("Hydration Fixture");
 
   // The actual server result arrives *after* opening the real AccountMenu dialog.
@@ -90,11 +92,15 @@ test("saved profile name hydrates an already-open settings dialog", async ({ pag
   await expect(name).toHaveValue("Cloud-saved profile name");
 });
 
-test("a deliberately edited profile name is preserved after late profile hydration", async ({ page }) => {
+test("a deliberately edited profile name is preserved after late profile hydration", async ({
+  page,
+}) => {
   await visitFixture(page, "ready", "deferred");
   await expect(page.getByTestId("profile-status")).toHaveText("loading");
   await openSettings(page);
-  const name = page.getByRole("dialog", { name: "Einstellungen" }).getByRole("textbox", { name: "Name" });
+  const name = page
+    .getByRole("dialog", { name: "Einstellungen" })
+    .getByRole("textbox", { name: "Name" });
   await name.fill("My deliberately edited name");
 
   await page.getByTestId("resolve-profile").dispatchEvent("click");

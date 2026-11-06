@@ -61,29 +61,26 @@ export function UserProfileProvider({
     [userId, tenantId],
   );
 
-  const load = useCallback(
-    async () => {
-      if (!subject) {
-        setProfile(null);
-        setStatus("idle");
-        setError(null);
-        return;
-      }
-
-      setStatus("loading");
+  const load = useCallback(async () => {
+    if (!subject) {
+      setProfile(null);
+      setStatus("idle");
       setError(null);
-      try {
-        const loaded = await activeRepository.load(subject);
-        setProfile(loaded);
-        setStatus("ready");
-      } catch (cause) {
-        setProfile(null);
-        setStatus("error");
-        setError(messageOf(cause));
-      }
-    },
-    [activeRepository, subject],
-  );
+      return;
+    }
+
+    setStatus("loading");
+    setError(null);
+    try {
+      const loaded = await activeRepository.load(subject);
+      setProfile(loaded);
+      setStatus("ready");
+    } catch (cause) {
+      setProfile(null);
+      setStatus("error");
+      setError(messageOf(cause));
+    }
+  }, [activeRepository, subject]);
 
   useEffect(() => {
     void load();
@@ -104,7 +101,11 @@ export function UserProfileProvider({
 
       setError(null);
       try {
-        const saved = await activeRepository.save(subject, { displayName: normalized }, expectedRevision);
+        const saved = await activeRepository.save(
+          subject,
+          { displayName: normalized },
+          expectedRevision,
+        );
         setProfile(saved);
         setStatus("ready");
       } catch (cause) {
