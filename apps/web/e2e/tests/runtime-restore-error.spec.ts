@@ -228,7 +228,9 @@ test("#606: unmount during hydration preserves the saved Guided attempt for remo
  * must be processed after the revision event; silently dropping it strands step 4.
  * This runs the real artifact panel and TrainingProvider, not a mocked state helper.
  */
-test("#606: rapid revision and verification events complete one Guided attempt", async ({ page }) => {
+test("#606: rapid revision and verification events complete one Guided attempt", async ({
+  page,
+}) => {
   await page.goto(scenarioUrl);
   await expect(page.getByRole("status")).toHaveText("Training bereit");
   await page.getByRole("button", { name: /Team-Übersicht/ }).click();
