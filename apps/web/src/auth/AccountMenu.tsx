@@ -99,6 +99,8 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const [scoreContext, setScoreContext] = useState<DataTransparencyContext | null>(null);
   const [scoreError, setScoreError] = useState(false);
   const aiLevelInputRef = useRef<HTMLInputElement | null>(null);
+  const aiLevelDraftDirtyRef = useRef(false);
+  const nameDraftDirtyRef = useRef(false);
   const focusAiLevelOnOpenRef = useRef(false);
   const settingsReturnFocusRef = useRef<HTMLButtonElement | null>(null);
   const settingsCloseButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -120,6 +122,20 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
       setEmailVisible(false);
     }
   }, [preferences.selfAssessedAiLevel, profile.displayName, settingsOpen]);
+
+  useEffect(() => {
+    if (settingsOpen && preferences.status === "ready" && !aiLevelDraftDirtyRef.current) {
+      setDraftAiLevel(preferences.selfAssessedAiLevel);
+    }
+  }, [preferences.selfAssessedAiLevel, preferences.status, settingsOpen]);
+
+  // A profile may finish loading after the dialog opens. Synchronize only
+  // an untouched name draft; never override text deliberately entered by the user.
+  useEffect(() => {
+    if (settingsOpen && profile.status === "ready" && !nameDraftDirtyRef.current) {
+      setDraftName(profile.displayName);
+    }
+  }, [profile.displayName, profile.status, settingsOpen]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -201,7 +217,9 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
   } = {}) {
     setMenuOpen(false);
     setDraftName(profile.displayName);
+    nameDraftDirtyRef.current = false;
     setDraftAiLevel(preferences.selfAssessedAiLevel);
+    aiLevelDraftDirtyRef.current = false;
     setEmailVisible(false);
     setSaveError(null);
     focusAiLevelOnOpenRef.current = focusAiLevel;
@@ -464,7 +482,10 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
                   <span className="text-xs font-medium text-foreground">Name</span>
                   <input
                     value={draftName}
-                    onChange={(event) => setDraftName(event.target.value)}
+                    onChange={(event) => {
+                      nameDraftDirtyRef.current = true;
+                      setDraftName(event.target.value);
+                    }}
                     maxLength={80}
                     autoComplete="name"
                     className="mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
@@ -555,7 +576,10 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
                           name="self-assessed-ai-level"
                           value={option.value}
                           checked={selected}
-                          onChange={() => setDraftAiLevel(option.value)}
+                          onChange={() => {
+                            aiLevelDraftDirtyRef.current = true;
+                            setDraftAiLevel(option.value);
+                          }}
                           className="mt-0.5 h-4 w-4 accent-current"
                         />
                         <span className="min-w-0">

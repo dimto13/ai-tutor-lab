@@ -51,7 +51,14 @@ function currentValue(current: UserPreferencesRecord | null): UserPreferencesVal
   };
 }
 
-export function UserPreferencesProvider({ children }: { children: ReactNode }) {
+export function UserPreferencesProvider({
+  children,
+  repository: injectedRepository,
+}: {
+  children: ReactNode;
+  repository?: UserPreferencesRepository;
+}) {
+  const activeRepository = injectedRepository ?? repository;
   const auth = useAuth();
   const [preferences, setPreferences] = useState<UserPreferencesRecord | null>(null);
   const [status, setStatus] = useState<UserPreferencesContextValue["status"]>("idle");
@@ -64,31 +71,28 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
     [tenantId, userId],
   );
 
-  const load = useCallback(
-    async (activeRepository: UserPreferencesRepository = repository) => {
-      if (!subject) {
-        setPreferences(null);
-        setStatus("idle");
-        setError(null);
-        return;
-      }
-
-      setStatus("loading");
+  const load = useCallback(async () => {
+    if (!subject) {
+      setPreferences(null);
+      setStatus("idle");
       setError(null);
-      try {
-        const loaded = await activeRepository.load(subject);
-        setPreferences(loaded);
-        setStatus("ready");
-      } catch (cause) {
-        reportUserPreferencesFailure("load", cause);
-        const operationError = userPreferencesOperationError("load", cause);
-        setPreferences(null);
-        setStatus("error");
-        setError(operationError.message);
-      }
-    },
-    [subject],
-  );
+      return;
+    }
+
+    setStatus("loading");
+    setError(null);
+    try {
+      const loaded = await activeRepository.load(subject);
+      setPreferences(loaded);
+      setStatus("ready");
+    } catch (cause) {
+      reportUserPreferencesFailure("load", cause);
+      const operationError = userPreferencesOperationError("load", cause);
+      setPreferences(null);
+      setStatus("error");
+      setError(operationError.message);
+    }
+  }, [activeRepository, subject]);
 
   useEffect(() => {
     void load();
@@ -106,7 +110,7 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
 
       setError(null);
       try {
-        const saved = await repository.save(subject, value, expectedRevision);
+        const saved = await activeRepository.save(subject, value, expectedRevision);
         setPreferences(saved);
         setStatus("ready");
       } catch (cause) {
@@ -124,7 +128,7 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
         throw operationError;
       }
     },
-    [load, preferences, status, subject],
+    [activeRepository, load, preferences, status, subject],
   );
 
   const saveLanguage = useCallback(
