@@ -221,3 +221,43 @@ test("#606: unmount during hydration preserves the saved Guided attempt for remo
   expect(after?.statuses).toEqual(before.statuses);
   expect(after?.finishedAt).toBe(before.finishedAt);
 });
+
+/**
+ * #606: The artifact runtime emits both user events synchronously, but persisting
+ * the applied revision is asynchronous. A verification made directly afterwards
+ * must be processed after the revision event; silently dropping it strands step 4.
+ * This runs the real artifact panel and TrainingProvider, not a mocked state helper.
+ */
+test("#606: rapid revision and verification events complete one Guided attempt", async ({ page }) => {
+  await page.goto(scenarioUrl);
+  await expect(page.getByRole("status")).toHaveText("Training bereit");
+  await page.getByRole("button", { name: /Team-Übersicht/ }).click();
+  await page.getByRole("button", { name: "Quelltext", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Schritt 3 – Deterministische Revision anwenden" }),
+  ).toBeVisible();
+
+  const revision = page.locator('button[data-highlight="artifact.preview.applyRevision"]');
+  const verify = page.locator('button[data-highlight="artifact.preview.verify"]');
+  await expect(revision).toBeVisible();
+  await expect(verify).toBeEnabled();
+  await page.evaluate(() => {
+    const revisionButton = document.querySelector<HTMLButtonElement>(
+      'button[data-highlight="artifact.preview.applyRevision"]',
+    );
+    const verifyButton = document.querySelector<HTMLButtonElement>(
+      'button[data-highlight="artifact.preview.verify"]',
+    );
+    if (!revisionButton || !verifyButton || verifyButton.disabled) {
+      throw new Error("Both artifact actions must be available");
+    }
+    // Same JS task: no React render or asynchronous persistence may complete
+    // between these two genuine clicks on the rendered product buttons.
+    revisionButton.click();
+    verifyButton.click();
+  });
+
+  await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
+  const persisted = await readStoredProgress(page);
+  expect(persisted?.finishedAt).not.toBeNull();
+});
