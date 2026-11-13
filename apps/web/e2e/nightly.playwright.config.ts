@@ -25,11 +25,15 @@ try {
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   // A copied untracked Nightly config must not attest a deploy commit which never shipped it.
-  execFileSync("git", ["ls-files", "--error-unmatch", "--", "apps/web/e2e/nightly.playwright.config.ts"], {
-    encoding: "utf8",
-    timeout: 10_000,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  execFileSync(
+    "git",
+    ["ls-files", "--error-unmatch", "--", "apps/web/e2e/nightly.playwright.config.ts"],
+    {
+      encoding: "utf8",
+      timeout: 10_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
   // Playwright discovers untracked specs. Block extra unversioned test and helper code,
   // while ignoring generated reports and browser output outside these source folders.
   untrackedCloudSources = execFileSync(
@@ -52,7 +56,11 @@ try {
 } catch {
   throw new Error("Nightly requires a readable Git checkout of the exact deployed commit.");
 }
-if (checkoutSha.toLowerCase() !== releaseSha.toLowerCase() || trackedChanges || untrackedCloudSources) {
+if (
+  checkoutSha.toLowerCase() !== releaseSha.toLowerCase() ||
+  trackedChanges ||
+  untrackedCloudSources
+) {
   throw new Error("Nightly requires a clean checkout whose HEAD equals CLOUD_RELEASE_SHA.");
 }
 
