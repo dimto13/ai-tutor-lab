@@ -1,4 +1,5 @@
 import { Amplify } from "aws-amplify";
+import { cognitoUserPoolsTokenProvider } from "aws-amplify/auth/cognito";
 import {
   confirmSignUp as amplifyConfirmSignUp,
   fetchAuthSession,
@@ -49,6 +50,8 @@ export interface AmplifyCognitoClientOptions {
   outputsUrl?: string;
   // Adapter-local injection for deterministic Cognito rejection/recovery tests.
   configure?: () => Promise<void>;
+  // Only the rejected-session path: clear cached tokens without a revoke request.
+  clearRejectedSession?: () => Promise<void>;
   authApi?: Partial<{
     fetchAuthSession: typeof fetchAuthSession;
     fetchUserAttributes: typeof fetchUserAttributes;
@@ -173,6 +176,9 @@ export function createAmplifyCognitoClient(
     signOut,
     ...options.authApi,
   };
+  const clearRejectedSession =
+    options.clearRejectedSession ??
+    (() => cognitoUserPoolsTokenProvider.authTokenStore.clearTokens());
   let configurationPromise: Promise<void> | null = null;
 
   const ensureConfigured = async () => {
@@ -232,8 +238,9 @@ export function createAmplifyCognitoClient(
       } catch (error) {
         if (!isRejectedSessionError(error)) throw error;
         // A rejected server session must not strand locally cached tokens.
-        // The normal (non-global) Amplify sign-out clears this browser's session.
-        await authApi.signOut();
+        // Amplify signOut can wait for Cognito RevokeToken before local cleanup.
+        // Clear only this browser's cached tokens; do not depend on the network.
+        await clearRejectedSession();
         return null;
       }
     },

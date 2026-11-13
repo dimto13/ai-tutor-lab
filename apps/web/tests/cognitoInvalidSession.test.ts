@@ -34,6 +34,9 @@ test("a rejected GetUser clears the local Cognito session and allows same-browse
   let signInCalls = 0;
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      cleared = true;
+    },
     authApi: {
       fetchAuthSession: async () => validTokens(),
       fetchUserAttributes: async () => {
@@ -44,7 +47,7 @@ test("a rejected GetUser clears the local Cognito session and allows same-browse
         return { email: "learner@example.test" };
       },
       signOut: async () => {
-        cleared = true;
+        throw new Error("Network sign-out must not be called during recovery.");
       },
       signIn: async () => {
         signInCalls += 1;
@@ -65,17 +68,48 @@ test("a rejected GetUser clears the local Cognito session and allows same-browse
   assert.equal((await client.getSession())?.userId, "learner-1");
 });
 
+test("rejected sessions recover without waiting for a network-backed sign-out", async () => {
+  let cleared = 0;
+  let remoteSignOutCalls = 0;
+  const client = createAmplifyCognitoClient({
+    configure: async () => undefined,
+    clearRejectedSession: async () => {
+      cleared += 1;
+    },
+    authApi: {
+      fetchAuthSession: async () => validTokens(),
+      fetchUserAttributes: async () => {
+        throw rejectedSession();
+      },
+      // Amplify signOut can await RevokeToken before deleting local tokens.
+      // This would fail offline; rejected-session recovery must never call it.
+      signOut: async () => {
+        remoteSignOutCalls += 1;
+        throw new Error("RevokeToken is unreachable offline");
+      },
+      signIn: async () => ({ isSignedIn: true, nextStep: { signInStep: "DONE" } }),
+    } as unknown as AuthApi,
+  });
+
+  assert.equal(await client.getSession(), null);
+  assert.equal(cleared, 1, "local tokens must be cleared without remote revocation");
+  assert.equal(remoteSignOutCalls, 0);
+  assert.equal(await client.signInWithPassword("learner@example.test", "password"), "done");
+  assert.equal(remoteSignOutCalls, 0);
+});
+
 test("a rejected forced token refresh also clears the local session", async () => {
   let cleared = 0;
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      cleared += 1;
+    },
     authApi: {
       fetchAuthSession: async () => {
         throw rejectedSession();
       },
-      signOut: async () => {
-        cleared += 1;
-      },
+
     } as unknown as AuthApi,
   });
 
@@ -87,14 +121,15 @@ test("transient GetUser errors do not discard potentially valid tokens", async (
   let cleared = 0;
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      cleared += 1;
+    },
     authApi: {
       fetchAuthSession: async () => validTokens(),
       fetchUserAttributes: async () => {
         throw Object.assign(new Error("Service unavailable"), { name: "NetworkError" });
       },
-      signOut: async () => {
-        cleared += 1;
-      },
+
     } as unknown as AuthApi,
   });
 
@@ -108,6 +143,9 @@ test("direct sign-in retries once after forced validation clears revoked tokens"
   const refreshFlags: boolean[] = [];
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      signOutCalls += 1;
+    },
     authApi: {
       fetchAuthSession: async ({ forceRefresh }: { forceRefresh?: boolean } = {}) => {
         refreshFlags.push(Boolean(forceRefresh));
@@ -116,9 +154,7 @@ test("direct sign-in retries once after forced validation clears revoked tokens"
       fetchUserAttributes: async () => {
         throw rejectedSession();
       },
-      signOut: async () => {
-        signOutCalls += 1;
-      },
+
       signIn: async () => {
         signInCalls += 1;
         if (signInCalls === 1) {
@@ -142,12 +178,13 @@ test("direct sign-in preserves a valid existing session rather than signing it o
   let signOutCalls = 0;
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      signOutCalls += 1;
+    },
     authApi: {
       fetchAuthSession: async () => validTokens(),
       fetchUserAttributes: async () => ({ email: "learner@example.test" }),
-      signOut: async () => {
-        signOutCalls += 1;
-      },
+
       signIn: async () => {
         signInCalls += 1;
         throw Object.assign(new Error("Already signed in"), {
@@ -169,14 +206,15 @@ test("direct sign-in never clears a session when validation fails transiently", 
   let signOutCalls = 0;
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      signOutCalls += 1;
+    },
     authApi: {
       fetchAuthSession: async () => validTokens(),
       fetchUserAttributes: async () => {
         throw Object.assign(new Error("Temporary network failure"), { name: "NetworkError" });
       },
-      signOut: async () => {
-        signOutCalls += 1;
-      },
+
       signIn: async () => {
         signInCalls += 1;
         throw Object.assign(new Error("Already signed in"), {
@@ -194,17 +232,18 @@ test("direct sign-in never clears a session when validation fails transiently", 
   assert.equal(signOutCalls, 0);
 });
 
-test("failed local sign-out does not falsely report a recovered session", async () => {
+test("failed local token clear does not falsely report a recovered session", async () => {
   const client = createAmplifyCognitoClient({
     configure: async () => undefined,
+    clearRejectedSession: async () => {
+      throw new Error("Local storage unavailable");
+    },
     authApi: {
       fetchAuthSession: async () => validTokens(),
       fetchUserAttributes: async () => {
         throw rejectedSession();
       },
-      signOut: async () => {
-        throw new Error("Local storage unavailable");
-      },
+
     } as unknown as AuthApi,
   });
 
