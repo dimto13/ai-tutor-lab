@@ -10,6 +10,7 @@ import {
 import {
   closeAccountSettings,
   openAccountSettings,
+  settingsDialog,
   signOutFromAccountMenu,
 } from "../../helpers/account-settings";
 import { expectSignedIn } from "../../helpers/sign-in";
@@ -272,7 +273,12 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
     testInfo.setTimeout(testInfo.timeout + 60_000);
     if (changed && primaryPage && originalName !== undefined) {
       try {
-        const settings = await openAccountSettings(primaryPage);
+        // A rejected or delayed save can leave Settings open with an unsaved
+        // draft. Reopening it would block cleanup before restoring the account.
+        const existingSettings = settingsDialog(primaryPage);
+        const settings = (await existingSettings.isVisible())
+          ? existingSettings
+          : await openAccountSettings(primaryPage);
         await settings.getByRole("textbox", { name: "Name" }).fill(originalName);
         await settings.getByRole("button", { name: "Speichern", exact: true }).click();
         await expect(settings).toBeHidden();
