@@ -6,7 +6,12 @@ import {
   UserPreferencesProvider,
   useUserPreferences,
 } from "../../src/profile/UserPreferencesContext";
-import { UserProfileProvider } from "../../src/profile/UserProfileContext";
+import { UserProfileProvider, useUserProfile } from "../../src/profile/UserProfileContext";
+import type {
+  UserProfileRecord,
+  UserProfileRepository,
+  UserProfileSubject,
+} from "../../src/profile/userProfileRepository";
 import type {
   UserPreferencesRecord,
   UserPreferencesRepository,
@@ -18,6 +23,31 @@ import "../../src/styles.css";
 // No global overrides, live identities, network writes or production routes.
 const mode = new URLSearchParams(window.location.search).get("mode") ?? "deferred";
 const subject = { userId: "synthetic-hydration-user", tenantId: "personal:synthetic-hydration" };
+const profileMode = new URLSearchParams(window.location.search).get("profileMode") ?? "ready";
+const SAVED_PROFILE_NAME = "Cloud-saved profile name";
+const profileRecord = (activeSubject: UserProfileSubject): UserProfileRecord => ({
+  subject: activeSubject,
+  revision: 1,
+  displayName: SAVED_PROFILE_NAME,
+  email: "hydration@example.invalid",
+});
+let resolveProfileDeferred!: (value: UserProfileRecord | null) => void;
+const profileDeferred = new Promise<UserProfileRecord | null>((resolve) => {
+  resolveProfileDeferred = resolve;
+});
+const profileRepository: UserProfileRepository = {
+  load(activeSubject) {
+    if (activeSubject.userId !== subject.userId || activeSubject.tenantId !== subject.tenantId) {
+      return Promise.reject(new Error("Unexpected synthetic profile subject"));
+    }
+    return profileMode === "deferred"
+      ? profileDeferred
+      : Promise.resolve(profileRecord(activeSubject));
+  },
+  async save() {
+    throw new Error("Synthetic profile hydration fixture forbids writes");
+  },
+};
 const record = (activeSubject: UserPreferencesSubject): UserPreferencesRecord => ({
   subject: activeSubject,
   revision: 1,
@@ -61,8 +91,17 @@ const authService = createLocalAuthService({
 
 function Fixture() {
   const preferences = useUserPreferences();
+  const profile = useUserProfile();
   return (
     <main className="p-6">
+      <p data-testid="profile-status">{profile.status}</p>
+      <button
+        type="button"
+        data-testid="resolve-profile"
+        onClick={() => resolveProfileDeferred(profileRecord(subject))}
+      >
+        Resolve saved profile
+      </button>
       <p data-testid="preferences-status">{preferences.status}</p>
       <p data-testid="preferences-error">{preferences.error ?? "none"}</p>
       <button
@@ -88,7 +127,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
   <AuthProvider service={authService}>
-    <UserProfileProvider>
+    <UserProfileProvider repository={profileRepository}>
       <UserPreferencesProvider repository={preferencesRepository}>
         <Fixture />
       </UserPreferencesProvider>

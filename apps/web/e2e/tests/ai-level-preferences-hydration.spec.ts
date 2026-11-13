@@ -6,13 +6,17 @@ const fixtureHtml = fileURLToPath(
   new URL("../fixtures/ai-level-preferences-hydration.html", import.meta.url),
 );
 
-async function visitFixture(page: Page, mode: "deferred" | "ready" | "absent") {
+async function visitFixture(
+  page: Page,
+  mode: "deferred" | "ready" | "absent",
+  profileMode: "ready" | "deferred" = "ready",
+) {
   // TanStack Start handles unknown HTML paths as 404; serve only this isolated
   // test HTML via Playwright while Vite still transforms the real TSX module.
   await page.route(/\/e2e\/fixtures\/ai-level-preferences-hydration\.html(?:\?.*)?$/, (route) =>
     route.fulfill({ path: fixtureHtml, contentType: "text/html" }),
   );
-  await page.goto(`${fixture}?mode=${mode}`);
+  await page.goto(`${fixture}?mode=${mode}&profileMode=${profileMode}`);
 }
 
 async function openSettings(page: Page) {
@@ -71,4 +75,35 @@ test("a rejected load is an error, not an absent preference", async ({ page }) =
   await visitFixture(page, "absent");
   await expect(page.getByTestId("preferences-status")).toHaveText("ready");
   await expect(page.getByTestId("preferences-error")).toHaveText("none");
+});
+
+test("saved profile name hydrates an already-open settings dialog", async ({ page }) => {
+  await visitFixture(page, "ready", "deferred");
+  await expect(page.getByTestId("profile-status")).toHaveText("loading");
+  await openSettings(page);
+  const name = page
+    .getByRole("dialog", { name: "Einstellungen" })
+    .getByRole("textbox", { name: "Name" });
+  await expect(name).toHaveValue("Hydration Fixture");
+
+  // The actual server result arrives *after* opening the real AccountMenu dialog.
+  await page.getByTestId("resolve-profile").dispatchEvent("click");
+  await expect(page.getByTestId("profile-status")).toHaveText("ready");
+  await expect(name).toHaveValue("Cloud-saved profile name");
+});
+
+test("a deliberately edited profile name is preserved after late profile hydration", async ({
+  page,
+}) => {
+  await visitFixture(page, "ready", "deferred");
+  await expect(page.getByTestId("profile-status")).toHaveText("loading");
+  await openSettings(page);
+  const name = page
+    .getByRole("dialog", { name: "Einstellungen" })
+    .getByRole("textbox", { name: "Name" });
+  await name.fill("My deliberately edited name");
+
+  await page.getByTestId("resolve-profile").dispatchEvent("click");
+  await expect(page.getByTestId("profile-status")).toHaveText("ready");
+  await expect(name).toHaveValue("My deliberately edited name");
 });
