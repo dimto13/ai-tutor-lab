@@ -183,15 +183,17 @@ export class GuidedNavigationCoordinator {
   }
 
   async reset(stepIds: readonly string[]): Promise<void> {
-    await this.deleteReplayState().catch(() => undefined);
+    // A pending pre-restart checkpoint read may enqueue its write after a delete.
+    // Drain those writes first so cleanup cannot leave an old checkpoint behind.
+    // A failed writer must reject reset rather than publish a new attempt.
+    await Promise.all(this.checkpointWrites.values());
+    // Restart must fail closed if any old checkpoint cannot be removed.
+    // Missing checkpoints are already idempotent at the persistence boundary.
+    await this.deleteReplayState();
     for (const runtime of this.runtimes) {
-      await this.persistence
-        .deleteRuntimeSnapshot(returnCheckpointRuntimeId(runtime.id))
-        .catch(() => undefined);
+      await this.persistence.deleteRuntimeSnapshot(returnCheckpointRuntimeId(runtime.id));
       for (const stepId of stepIds) {
-        await this.persistence
-          .deleteRuntimeSnapshot(stepCheckpointRuntimeId(runtime.id, stepId))
-          .catch(() => undefined);
+        await this.persistence.deleteRuntimeSnapshot(stepCheckpointRuntimeId(runtime.id, stepId));
       }
     }
   }
