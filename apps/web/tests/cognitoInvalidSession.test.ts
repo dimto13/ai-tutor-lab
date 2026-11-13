@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { cognitoUserPoolsTokenProvider } from "aws-amplify/auth/cognito";
+
 import {
   createAmplifyCognitoClient,
   type AmplifyCognitoClientOptions,
@@ -96,6 +98,68 @@ test("rejected sessions recover without waiting for a network-backed sign-out", 
   assert.equal(remoteSignOutCalls, 0);
   assert.equal(await client.signInWithPassword("learner@example.test", "password"), "done");
   assert.equal(remoteSignOutCalls, 0);
+});
+
+test("default Cognito token store clears a rejected session offline without deleting unrelated data", async () => {
+  const tokenStore = cognitoUserPoolsTokenProvider.authTokenStore;
+  const originalStorage = tokenStore.getKeyValueStorage();
+  const records = new Map<string, string>();
+  const storage = {
+    async getItem(key: string) {
+      return records.get(key) ?? null;
+    },
+    async setItem(key: string, value: string) {
+      records.set(key, value);
+    },
+    async removeItem(key: string) {
+      records.delete(key);
+    },
+    async clear() {
+      records.clear();
+    },
+  };
+  const clientId = "local-recovery-test-client";
+  const username = "local-recovery-test-user";
+  const prefix = `CognitoIdentityServiceProvider.${clientId}.${username}`;
+  const lastUserKey = `CognitoIdentityServiceProvider.${clientId}.LastAuthUser`;
+
+  try {
+    tokenStore.setKeyValueStorage(storage);
+    tokenStore.setAuthConfig({
+      Cognito: { userPoolId: "eu-central-1_test", userPoolClientId: clientId },
+    } as Parameters<typeof tokenStore.setAuthConfig>[0]);
+
+    await storage.setItem(lastUserKey, username);
+    await storage.setItem(`${prefix}.accessToken`, "old-access-token");
+    await storage.setItem(`${prefix}.refreshToken`, "old-refresh-token");
+    await storage.setItem(`${prefix}.idToken`, "old-id-token");
+    await storage.setItem("app:unrelated", "must-survive");
+
+    let remoteSignOutCalls = 0;
+    const client = createAmplifyCognitoClient({
+      configure: async () => undefined,
+      authApi: {
+        fetchAuthSession: async () => validTokens(),
+        fetchUserAttributes: async () => {
+          throw rejectedSession();
+        },
+        signOut: async () => {
+          remoteSignOutCalls += 1;
+          throw new Error("Network sign-out is unavailable");
+        },
+      } as unknown as AuthApi,
+    });
+
+    assert.equal(await client.getSession(), null);
+    assert.equal(remoteSignOutCalls, 0, "recovery must not contact Cognito for sign-out");
+    for (const key of ["accessToken", "refreshToken", "idToken"]) {
+      assert.equal(await storage.getItem(`${prefix}.${key}`), null);
+    }
+    assert.equal(await storage.getItem(lastUserKey), null);
+    assert.equal(await storage.getItem("app:unrelated"), "must-survive");
+  } finally {
+    tokenStore.setKeyValueStorage(originalStorage);
+  }
 });
 
 test("a rejected forced token refresh also clears the local session", async () => {
