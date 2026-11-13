@@ -109,7 +109,6 @@ test("a rejected forced token refresh also clears the local session", async () =
       fetchAuthSession: async () => {
         throw rejectedSession();
       },
-
     } as unknown as AuthApi,
   });
 
@@ -129,7 +128,6 @@ test("transient GetUser errors do not discard potentially valid tokens", async (
       fetchUserAttributes: async () => {
         throw Object.assign(new Error("Service unavailable"), { name: "NetworkError" });
       },
-
     } as unknown as AuthApi,
   });
 
@@ -243,7 +241,6 @@ test("failed local token clear does not falsely report a recovered session", asy
       fetchUserAttributes: async () => {
         throw rejectedSession();
       },
-
     } as unknown as AuthApi,
   });
 
