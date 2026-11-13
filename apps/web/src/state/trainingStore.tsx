@@ -1155,6 +1155,9 @@ export function TrainingProvider({
           );
           if (!isCurrentAttempt()) return;
           const savedProgress = authoritative ?? nextProgress;
+          // The next serialized runtime event may run before React commits this
+          // update. Keep its validation view on the authoritative durable step.
+          progressRef.current = savedProgress;
           setProgress(savedProgress);
           if (
             savedProgress.startedAt !== startedAt ||
@@ -1202,11 +1205,48 @@ export function TrainingProvider({
       );
     };
 
+    // Guided events can arrive in the same browser task (apply revision, then
+    // verify). Validation and durable revision writes are asynchronous, so
+    // processing the next event against the old active step would drop it.
+    // Serialize events for this mounted scenario only; other modes retain their
+    // existing event handling. Each queued event still checks its attempt
+    // generation before running, so a restart/unmount cannot replay old input.
+    let disposed = false;
+    let guidedEventTail: Promise<void> = Promise.resolve();
     const subscriber = (event: TrainingEvent) => {
-      void handleEvent(event);
+      if (mode !== "guided") {
+        void handleEvent(event);
+        return;
+      }
+      const hydrationGeneration = hydrationGenerationRef.current;
+      const restartGeneration = restartGenerationRef.current;
+      guidedEventTail = guidedEventTail
+        .then(async () => {
+          if (
+            disposed ||
+            restartPendingRef.current ||
+            hydrationGenerationRef.current !== hydrationGeneration ||
+            restartGenerationRef.current !== restartGeneration ||
+            currentPersistenceRef.current !== persistence
+          ) {
+            return;
+          }
+          await handleEvent(event);
+        })
+        .catch((cause: unknown) => {
+          // Keep the queue usable after a failed event without claiming that
+          // the step succeeded or silently swallowing the failure.
+          if (disposed) return;
+          console.error("[training-state] Guided event processing failed", cause);
+          setFeedback({
+            kind: "error",
+            message: "Das Ereignis konnte nicht verarbeitet werden. Wiederhole den Schritt.",
+          });
+        });
     };
     const unsubscribes = scenarioRuntimes.map((runtime) => runtime.subscribe(subscriber));
     return () => {
+      disposed = true;
       for (const unsubscribe of unsubscribes) unsubscribe();
     };
   }, [scenario, scenarioRuntimes, mode, persistence, markChallengeTimedOut, finishGuidedReplay]);
