@@ -173,6 +173,14 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
 }, testInfo) => {
   test.setTimeout(240_000);
   const baseURL = required("CLOUD_BASE_URL");
+  // Fail before any account write if test identities are missing or reused.
+  const identityPrefixes = ["CLOUD_TEST", "CLOUD_TEST_PEER", "CLOUD_TEST_OTHER_TENANT"];
+  const emails = identityPrefixes.map((prefix) => required(`${prefix}_EMAIL`).toLowerCase());
+  identityPrefixes.forEach((prefix) => required(`${prefix}_PASSWORD`));
+  expect(emails.every(Boolean), "all synthetic account emails must be nonempty").toBe(true);
+  expect(new Set(emails).size, "synthetic cloud test accounts must be distinct").toBe(
+    identityPrefixes.length,
+  );
   const contexts: BrowserContext[] = [];
   let primaryPage: Page | undefined;
   let originalName: string | undefined;
@@ -200,12 +208,9 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
       primarySettings.getByRole("button", { name: "Speichern", exact: true }),
     ).toBeEnabled();
     await expect(primaryName).toHaveValue(originalName);
-    const marker = `cloud-10-${randomUUID()}`;
-    await primaryName.fill(marker);
-    changed = true;
-    await primarySettings.getByRole("button", { name: "Speichern", exact: true }).click();
-    await expect(primarySettings).toBeHidden();
-
+    // Validate the peer identities and tenant assignments BEFORE any profile write.
+    // Failed credentials or a misconfigured test tenant leave the primary account intact.
+    const peerSessions: Array<{ page: Page; serverName: string | null }> = [];
     for (const prefix of ["CLOUD_TEST_PEER", "CLOUD_TEST_OTHER_TENANT"]) {
       const context = await browser.newContext({ baseURL });
       contexts.push(context);
@@ -213,10 +218,6 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
       const peerProfileLoad = captureProfileLoad(page);
       await signInAs(page, prefix);
       const peerServerName = await readProfileNameFromServer(await peerProfileLoad);
-      expect(
-        peerServerName,
-        "an independent server profile must not contain another user's marker",
-      ).not.toBe(marker);
       const settings = await openAccountSettings(page);
       const peerTenant = await readTenantLabel(settings);
       if (prefix === "CLOUD_TEST_PEER") {
@@ -230,6 +231,29 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
       const peerInput = settings.getByRole("textbox", { name: "Name" });
       if (peerServerName?.trim()) {
         await expect(peerInput).toHaveValue(peerServerName);
+      }
+      await closeAccountSettings(settings);
+      peerSessions.push({ page, serverName: peerServerName });
+    }
+
+    const marker = `cloud-10-${randomUUID()}`;
+    await primaryName.fill(marker);
+    changed = true;
+    await primarySettings.getByRole("button", { name: "Speichern", exact: true }).click();
+    await expect(primarySettings).toBeHidden();
+
+    // Inspect fresh authenticated server reads AFTER the primary mutation, rather
+    // than accepting a cached pre-mutation peer profile as isolation evidence.
+    for (const peer of peerSessions) {
+      const profileLoad = captureProfileLoad(peer.page);
+      await peer.page.reload();
+      const afterName = await readProfileNameFromServer(await profileLoad);
+      expect(afterName, "the unrelated server profile must stay unchanged").toBe(peer.serverName);
+      expect(afterName, "no other account may contain the primary marker").not.toBe(marker);
+      const settings = await openAccountSettings(peer.page);
+      const peerInput = settings.getByRole("textbox", { name: "Name" });
+      if (peer.serverName?.trim()) {
+        await expect(peerInput).toHaveValue(peer.serverName);
       }
       await expect(peerInput).not.toHaveValue(marker);
       await closeAccountSettings(settings);
