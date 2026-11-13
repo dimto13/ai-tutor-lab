@@ -215,7 +215,13 @@ export function createAmplifyCognitoClient(
 
       try {
         const session = await authApi.fetchAuthSession({ forceRefresh });
-        if (!session.tokens) return null;
+        if (!session.tokens) {
+          // Amplify can return no tokens after a rejected forced refresh while
+          // its own asynchronous token cleanup is still running. Complete the
+          // local cleanup before a same-browser sign-in attempts its one retry.
+          if (forceRefresh) await clearRejectedSession();
+          return null;
+        }
 
         const rawAttributes = await authApi.fetchUserAttributes();
         const attributes = rawAttributes as Record<string, string | undefined>;

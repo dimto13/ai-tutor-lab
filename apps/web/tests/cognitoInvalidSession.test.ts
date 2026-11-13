@@ -199,6 +199,63 @@ test("transient GetUser errors do not discard potentially valid tokens", async (
   assert.equal(cleared, 0);
 });
 
+test("forced refresh without tokens awaits local cleanup before bounded sign-in retry", async () => {
+  let cleared = false;
+  let cleanupCalls = 0;
+  let loginCalls = 0;
+  const refreshFlags: boolean[] = [];
+  const client = createAmplifyCognitoClient({
+    configure: async () => undefined,
+    clearRejectedSession: async () => {
+      cleanupCalls += 1;
+      await Promise.resolve();
+      cleared = true;
+    },
+    authApi: {
+      fetchAuthSession: async ({ forceRefresh }: { forceRefresh?: boolean } = {}) => {
+        refreshFlags.push(Boolean(forceRefresh));
+        return { tokens: undefined };
+      },
+      signOut: async () => {
+        throw new Error("Remote sign-out must not run during local recovery.");
+      },
+      signIn: async () => {
+        loginCalls += 1;
+        if (loginCalls === 1) {
+          throw Object.assign(new Error("There is already a signed in user."), {
+            name: "UserAlreadyAuthenticatedException",
+          });
+        }
+        assert.equal(cleared, true, "retry must wait for the local cleanup to finish");
+        return { isSignedIn: true, nextStep: { signInStep: "DONE" } };
+      },
+    } as unknown as AuthApi,
+  });
+
+  assert.equal(await client.signInWithPassword("learner@example.test", "password"), "done");
+  assert.deepEqual(refreshFlags, [true]);
+  assert.equal(cleanupCalls, 1, "forced null-token response needs exactly one local cleanup");
+  assert.equal(loginCalls, 2, "retry once, never indefinitely");
+});
+
+test("ordinary anonymous session checks do not clear local Cognito storage", async () => {
+  let cleanupCalls = 0;
+  const client = createAmplifyCognitoClient({
+    configure: async () => undefined,
+    clearRejectedSession: async () => {
+      cleanupCalls += 1;
+    },
+    authApi: {
+      fetchAuthSession: async () => ({ tokens: undefined }),
+    } as unknown as AuthApi,
+  });
+
+  assert.equal(await client.getSession(), null);
+  assert.equal(cleanupCalls, 0, "non-forced anonymous reads must not clear tokens");
+  assert.equal(await client.getSession(true), null);
+  assert.equal(cleanupCalls, 1, "forced empty session completes local cleanup");
+});
+
 test("direct sign-in retries once after forced validation clears revoked tokens", async () => {
   let signInCalls = 0;
   let signOutCalls = 0;
