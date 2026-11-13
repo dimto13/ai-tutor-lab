@@ -227,6 +227,24 @@ test("injected Cognito configuration is cached across concurrent session checks"
   assert.equal(configureCalls, 1);
 });
 
+test("failed Cognito configuration is retried after a transient rejection", async () => {
+  let configureCalls = 0;
+  const client = createAmplifyCognitoClient({
+    configure: async () => {
+      configureCalls += 1;
+      if (configureCalls === 1) throw new Error("Temporary configuration failure");
+    },
+    authApi: {
+      fetchAuthSession: async () => ({ tokens: undefined }),
+    } as unknown as AuthApi,
+  });
+
+  await assert.rejects(client.getSession(), /Temporary configuration failure/);
+  assert.equal(await client.getSession(), null, "a rejected setup must not poison later calls");
+  assert.equal(await client.getSession(), null);
+  assert.equal(configureCalls, 2, "successful retry is cached");
+});
+
 test("sign-in failures expose a neutral German message, not the Cognito provider text", async () => {
   const providerError = Object.assign(new Error("There is already a signed in user."), {
     name: "UserAlreadyAuthenticatedException",
