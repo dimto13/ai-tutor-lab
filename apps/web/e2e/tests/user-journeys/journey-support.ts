@@ -48,7 +48,8 @@ export function documentJourney(
 ): string {
   const executionId = process.env["GITHUB_RUN_ID"] ?? "manual";
   const runId = safeRunToken(
-    `${id}-${executionId}-${testInfo.project.name}-w${testInfo.workerIndex}-r${testInfo.retry}`,
+    // Distinguish separate cases sharing a journey ID (e.g. Responsive viewports).
+    `${id}-${executionId}-${testInfo.project.name}-${testInfo.testId}-w${testInfo.workerIndex}-r${testInfo.retry}`,
   );
 
   testInfo.annotations.push(
