@@ -12,6 +12,7 @@ if (!releaseSha || !/^[a-f0-9]{40}$/i.test(releaseSha)) {
 // Verify both the actual commit and the tracked worktree before running any cloud test.
 let checkoutSha: string;
 let trackedChanges: string;
+let untrackedCloudSources: string;
 try {
   checkoutSha = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
     encoding: "utf8",
@@ -23,10 +24,35 @@ try {
     timeout: 10_000,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+  // A copied untracked Nightly config must not attest a deploy commit which never shipped it.
+  execFileSync("git", ["ls-files", "--error-unmatch", "--", "apps/web/e2e/nightly.playwright.config.ts"], {
+    encoding: "utf8",
+    timeout: 10_000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  // Playwright discovers untracked specs. Block extra unversioned test and helper code,
+  // while ignoring generated reports and browser output outside these source folders.
+  untrackedCloudSources = execFileSync(
+    "git",
+    [
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "--",
+      "apps/web/e2e/cloud-tests",
+      "apps/web/e2e/helpers",
+      "apps/web/e2e/fixtures",
+      "apps/web/e2e/nightly.playwright.config.ts",
+      "apps/web/e2e/cloud.playwright.config.ts",
+      "apps/web/e2e/tsconfig.cloud.json",
+      "apps/web/e2e/cloud-env.d.ts",
+    ],
+    { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
 } catch {
   throw new Error("Nightly requires a readable Git checkout of the exact deployed commit.");
 }
-if (checkoutSha.toLowerCase() !== releaseSha.toLowerCase() || trackedChanges) {
+if (checkoutSha.toLowerCase() !== releaseSha.toLowerCase() || trackedChanges || untrackedCloudSources) {
   throw new Error("Nightly requires a clean checkout whose HEAD equals CLOUD_RELEASE_SHA.");
 }
 

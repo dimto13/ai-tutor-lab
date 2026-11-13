@@ -77,10 +77,19 @@ if [[ "$(git ls-remote origin refs/heads/deploy | awk '{print $1}')" != "$CLOUD_
   echo "deploy moved before acceptance" >&2
   exit 3
 fi
+# Generated output stays outside this source check; extra untracked tests/helpers do not.
+nightly_sources_clean() {
+  git ls-files --error-unmatch -- apps/web/e2e/nightly.playwright.config.ts >/dev/null &&
+  [[ -z "$(git status --porcelain --untracked-files=no)" ]] &&
+  [[ -z "$(git ls-files --others --exclude-standard -- \
+    apps/web/e2e/cloud-tests apps/web/e2e/helpers apps/web/e2e/fixtures \
+    apps/web/e2e/nightly.playwright.config.ts apps/web/e2e/cloud.playwright.config.ts \
+    apps/web/e2e/tsconfig.cloud.json apps/web/e2e/cloud-env.d.ts)" ]]
+}
 # The report must never be labeled with a deploy SHA while running tests
 # from an unrelated branch, an older checkout or locally modified source.
 if [[ "$(git rev-parse --verify HEAD)" != "$CLOUD_RELEASE_SHA" ]] || \
-   [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+   ! nightly_sources_clean; then
   echo "Nightly requires a clean checkout of the exact deploy SHA" >&2
   exit 3
 fi
@@ -91,7 +100,7 @@ test_exit=$?
 set -e
 if [[ "$(git ls-remote origin refs/heads/deploy | awk '{print $1}')" != "$CLOUD_RELEASE_SHA" ]] || \
    [[ "$(git rev-parse --verify HEAD)" != "$CLOUD_RELEASE_SHA" ]] || \
-   [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+   ! nightly_sources_clean; then
   echo "deploy SHA, checkout or tracked source changed; invalidate all evidence" >&2
   exit 3
 fi
@@ -105,11 +114,14 @@ exit 0
 Exitcode **0** nur bei vollständiger grüner Suite mit **allen zehn** CLOUD-IDs;
 **1** bei fehlgeschlagenen oder nicht implementierten Journeys, **2** bei fehlender
 Basis-Konfiguration, **3** bei verändertem `deploy`-SHA, falschem lokalem
-Checkout oder geänderten getrackten Dateien. Der Shell-Wrapper prüft den
-`deploy`-Ref, den ausgecheckten Commit und einen sauberen getrackten Arbeitsbaum
-vor **und** nach der Ausführung. Die Nightly-Konfiguration erzwingt zusätzlich
-`HEAD === CLOUD_RELEASE_SHA` und einen sauberen Arbeitsbaum, **bevor** sie
-Playwright startet. Bereite deshalb einen separaten, sauberen Checkout des exakten
+Checkout, geänderten getrackten Dateien oder nicht versioniertem Cloud-Testcode.
+Der Shell-Wrapper prüft den `deploy`-Ref, den ausgecheckten Commit, den
+sauberen getrackten Arbeitsbaum und zusätzliche ungetrackte Test-/Helper-Dateien
+vor **und** nach der Ausführung. Die Nightly-Konfiguration erzwingt außerdem,
+dass ihre eigene Konfigurationsdatei Teil des Commits ist; ungetrackte Cloud-Specs,
+Fixtures oder Helper können keinen scheinbar gültigen Release-Bericht erzeugen.
+Nur generierte Browser- und Report-Ausgaben sind von dieser Quellcodeprüfung
+ausgenommen. Bereite deshalb einen separaten, sauberen Checkout des exakten
 `deploy`-Commits vor; ein beliebiger `main`-/Feature-Checkout ist unzulässig.
 Dieser lokale SHA-Abgleich ersetzt nicht den separaten Nachweis, dass Amplify
 genau diesen Commit tatsächlich erfolgreich ausliefert. Ein abgebrochener Test
