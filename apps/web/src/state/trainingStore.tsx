@@ -75,18 +75,19 @@ import {
   shouldRecommendGuidedAfterChallenge,
 } from "./challengeAttemptHistory";
 import { GuidedNavigationCoordinator } from "./guidedNavigationCoordinator";
-import { TrainingStatePersistence } from "./trainingStatePersistence";
+import {
+  TrainingStatePersistence,
+  ensureGuidedRecoveryCheckpointPersisted,
+  guidedRecoveryCheckpointRuntimeId,
+  isCurrentGuidedRecoveryCheckpointAttempt,
+  parseGuidedRecoveryCheckpoint,
+  restartAfterRuntimeCleanup,
+  saveGuidedArtifactRevisionStep,
+} from "./trainingStatePersistence";
 
 const CHALLENGE_TIMEOUT_MESSAGE =
   "Zeit abgelaufen. Diese Challenge ist beendet und muss neu gestartet werden.";
-const GUIDED_RECOVERY_CHECKPOINT_VERSION = 1 as const;
 const validatorRegistry = createDefaultValidatorRegistry();
-
-interface GuidedRecoveryCheckpoint {
-  version: typeof GUIDED_RECOVERY_CHECKPOINT_VERSION;
-  stepId: string;
-  snapshot: unknown;
-}
 
 interface ActiveGuidedRecovery {
   stepId: string;
@@ -113,27 +114,6 @@ function createPersistence(
     stateKey(scenario, subject),
     scenario,
   );
-}
-
-function guidedRecoveryCheckpointRuntimeId(runtimeId: string): string {
-  return `${runtimeId}::guided-recovery-checkpoint`;
-}
-
-function parseGuidedRecoveryCheckpoint(value: unknown): GuidedRecoveryCheckpoint | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const candidate = value as Partial<GuidedRecoveryCheckpoint>;
-  if (
-    candidate.version !== GUIDED_RECOVERY_CHECKPOINT_VERSION ||
-    typeof candidate.stepId !== "string" ||
-    !Object.prototype.hasOwnProperty.call(candidate, "snapshot")
-  ) {
-    return null;
-  }
-  return {
-    version: GUIDED_RECOVERY_CHECKPOINT_VERSION,
-    stepId: candidate.stepId,
-    snapshot: candidate.snapshot,
-  };
 }
 
 function progressPercent(scenario: Scenario, progress: TrainingSession): number {
@@ -323,8 +303,19 @@ export function TrainingProvider({
   const completionSavePending = completionSaveConfirmation.status === "pending";
   const completionSaveRef = useRef(initialCompletionSavePending);
   const progressRef = useRef(progress);
+  // Runtime panels can mount before the persisted session finishes hydrating.
+  // Their restore must not race the session loader's final setProgress/setFeedback.
+  const hydrationReadyRef = useRef(false);
+  // Each cleanup invalidates the previous hydration and settles its pending restores.
+  const hydrationGenerationRef = useRef(0);
+  const hydrationWaitersRef = useRef<Array<(ready: boolean) => void>>([]);
+  const currentPersistenceRef = useRef(persistence);
+  currentPersistenceRef.current = persistence;
   const guidedReplayStepIdRef = useRef<string | null>(guidedReplayStepId);
   const guidedNavigationBusyRef = useRef(false);
+  const restartPendingRef = useRef(false);
+  const restartGenerationRef = useRef(0);
+  const guidedArtifactRevisionPendingRef = useRef(false);
   progressRef.current = progress;
   guidedReplayStepIdRef.current = guidedReplayStepId;
 
@@ -358,7 +349,12 @@ export function TrainingProvider({
 
   const persistRuntimeSnapshot = useCallback(
     (runtimeId: string, snapshot: unknown) => {
-      if (!persistence || !scenarioRuntimes.some((runtime) => runtime.id === runtimeId)) return;
+      if (
+        restartPendingRef.current ||
+        !persistence ||
+        !scenarioRuntimes.some((runtime) => runtime.id === runtimeId)
+      )
+        return;
       void persistence.saveRuntimeSnapshot(runtimeId, snapshot).catch(() => {
         // Progress remains usable when a runtime snapshot cannot be serialized or stored.
       });
@@ -371,22 +367,52 @@ export function TrainingProvider({
       const runtime = getRuntimeAdapter(runtimeId);
       if (!runtime || !persistence || !scenarioRuntimes.includes(runtime)) return false;
 
+      const generation = hydrationGenerationRef.current;
+      const isCurrent = () =>
+        hydrationGenerationRef.current === generation &&
+        currentPersistenceRef.current === persistence;
+      if (!hydrationReadyRef.current) {
+        const ready = await new Promise<boolean>((resolve) => {
+          hydrationWaitersRef.current.push(resolve);
+        });
+        if (!ready || !isCurrent()) return false;
+      }
+      if (!isCurrent()) return false;
+
+      // A failed read is not evidence that the runtime snapshot is missing. In particular,
+      // the bounded stale-read retry can reject while writes are still settling (#606).
+      // Resetting a started Guided session here would silently erase valid progress.
+      let snapshot: unknown | null;
       try {
-        const snapshot = await persistence.loadRuntimeSnapshot(runtimeId);
-        if (snapshot !== null) {
-          await runtime.restore(snapshot);
-          return true;
-        }
+        snapshot = await persistence.loadRuntimeSnapshot(runtimeId);
+        if (!isCurrent()) return false;
       } catch {
-        // A missing or incompatible snapshot falls back to a consistent fresh session below.
+        if (!isCurrent()) return false;
+        setFeedback({
+          kind: "error",
+          message:
+            "Der gespeicherte Arbeitsstand konnte nicht geladen werden. Dein Lernfortschritt bleibt erhalten. Lade die Seite erneut, um es noch einmal zu versuchen.",
+        });
+        return false;
       }
 
+      if (snapshot !== null) {
+        try {
+          await runtime.restore(snapshot);
+          return isCurrent();
+        } catch {
+          // An incompatible runtime snapshot still requires the existing consistency fallback.
+        }
+      }
+
+      if (!isCurrent()) return false;
       let persistedProgress = progressRef.current;
       try {
         persistedProgress = (await persistence.loadSession()).session;
       } catch {
         // The in-memory session remains the fallback when persistence is temporarily unavailable.
       }
+      if (!isCurrent()) return false;
 
       const hasStarted =
         persistedProgress.finishedAt === null &&
@@ -409,7 +435,13 @@ export function TrainingProvider({
   );
 
   const ensureGuidedNavigationCheckpoints = useCallback(async () => {
-    if (mode !== "guided" || !guidedNavigationCoordinator || guidedReplayStepIdRef.current) return;
+    if (
+      restartPendingRef.current ||
+      mode !== "guided" ||
+      !guidedNavigationCoordinator ||
+      guidedReplayStepIdRef.current
+    )
+      return;
     const stepId = progressRef.current.activeStepId;
     if (!stepId) return;
     try {
@@ -421,7 +453,13 @@ export function TrainingProvider({
 
   const ensureGuidedRecoveryCheckpoint = useCallback(
     async (runtimeId: string, snapshot: unknown) => {
-      if (mode !== "guided" || !persistence || guidedReplayStepIdRef.current) return;
+      if (
+        restartPendingRef.current ||
+        mode !== "guided" ||
+        !persistence ||
+        guidedReplayStepIdRef.current
+      )
+        return;
       if (!scenarioRuntimes.some((runtime) => runtime.id === runtimeId)) return;
 
       const stepId = progressRef.current.activeStepId;
@@ -429,20 +467,24 @@ export function TrainingProvider({
       const step = scenario.steps.find((candidate) => candidate.id === stepId);
       if (!step?.recovery) return;
 
-      const checkpointId = guidedRecoveryCheckpointRuntimeId(runtimeId);
-      try {
-        const existing = parseGuidedRecoveryCheckpoint(
-          await persistence.loadRuntimeSnapshot(checkpointId),
-        );
-        if (existing?.stepId === stepId) return;
-        await persistence.saveRuntimeSnapshot(checkpointId, {
-          version: GUIDED_RECOVERY_CHECKPOINT_VERSION,
-          stepId,
-          snapshot,
-        } satisfies GuidedRecoveryCheckpoint);
-      } catch {
-        // The active training remains usable; recovery UI is only offered when its checkpoint works.
-      }
+      const expectedAttempt = {
+        persistence,
+        restartGeneration: restartGenerationRef.current,
+        hydrationGeneration: hydrationGenerationRef.current,
+        startedAt: progressRef.current.startedAt,
+        stepId,
+      };
+      await ensureGuidedRecoveryCheckpointPersisted(persistence, runtimeId, stepId, snapshot, () =>
+        isCurrentGuidedRecoveryCheckpointAttempt(expectedAttempt, {
+          restartPending: restartPendingRef.current,
+          restartGeneration: restartGenerationRef.current,
+          hydrationGeneration: hydrationGenerationRef.current,
+          persistence: currentPersistenceRef.current,
+          startedAt: progressRef.current.startedAt,
+          activeStepId: progressRef.current.activeStepId,
+          replayStepId: guidedReplayStepIdRef.current,
+        }),
+      );
     },
     [mode, persistence, scenario, scenarioRuntimes],
   );
@@ -477,9 +519,33 @@ export function TrainingProvider({
 
   useEffect(() => {
     let cancelled = false;
+    const generation = hydrationGenerationRef.current;
+    hydrationReadyRef.current = false;
     setHydrated(false);
 
-    if (!persistence) return () => undefined;
+    const cancelHydration = () => {
+      cancelled = true;
+      if (hydrationGenerationRef.current === generation) {
+        hydrationGenerationRef.current += 1;
+        hydrationReadyRef.current = false;
+      }
+      // Clearing without settling leaves suspended restore promises alive on unmount.
+      for (const settle of hydrationWaitersRef.current.splice(0)) settle(false);
+    };
+
+    if (!persistence) return cancelHydration;
+
+    const isCurrentHydration = () =>
+      !cancelled &&
+      hydrationGenerationRef.current === generation &&
+      currentPersistenceRef.current === persistence;
+
+    const finishHydration = () => {
+      if (!isCurrentHydration()) return;
+      hydrationReadyRef.current = true;
+      setHydrated(true);
+      for (const settle of hydrationWaitersRef.current.splice(0)) settle(true);
+    };
 
     void persistence
       .loadSession()
@@ -498,7 +564,7 @@ export function TrainingProvider({
           mode === "guided" && guidedNavigationCoordinator
             ? await guidedNavigationCoordinator.loadReplayStepId(session, scenario)
             : null;
-        if (cancelled) return;
+        if (!isCurrentHydration()) return;
         guidedReplayStepIdRef.current = replayStepId;
         setGuidedReplayStepId(replayStepId);
         setProgress(session);
@@ -507,10 +573,10 @@ export function TrainingProvider({
         setStateRecovery(null);
         setChallengeRemainingSeconds(null);
         setRecommendGuidedAfterChallenge(shouldRecommendGuided);
-        setHydrated(true);
+        finishHydration();
       })
       .catch(() => {
-        if (cancelled) return;
+        if (!isCurrentHydration()) return;
         const freshProgress = newSession(scenario, subject);
         guidedReplayStepIdRef.current = null;
         setGuidedReplayStepId(null);
@@ -520,12 +586,10 @@ export function TrainingProvider({
         setStateRecovery(null);
         setChallengeRemainingSeconds(null);
         setRecommendGuidedAfterChallenge(false);
-        setHydrated(true);
+        finishHydration();
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return cancelHydration;
   }, [persistence, scenario, subject, mode, guidedNavigationCoordinator]);
 
   useEffect(() => {
@@ -933,6 +997,7 @@ export function TrainingProvider({
     if (scenarioRuntimes.length === 0) return;
 
     const handleEvent = async (event: TrainingEvent) => {
+      if (restartPendingRef.current) return;
       const payload = eventPayload(event);
       const replayStepAtStart = guidedReplayStepIdRef.current;
       if (!replayStepAtStart) {
@@ -1037,6 +1102,90 @@ export function TrainingProvider({
           }),
         );
 
+      if (mode === "guided" && event.type === "artifact.updated" && result.outcome === "pass") {
+        // ArtifactPreviewPanel enqueues the snapshot before emitting artifact.updated.
+        // Do not persist step 4 until that exact applied revision is durably readable.
+        if (guidedArtifactRevisionPendingRef.current) return;
+        const artifactId = payload["artifactId"];
+        const revisionId = payload["revisionId"];
+        const runtime = scenarioRuntimes.find((candidate) => candidate.id === event.source);
+        if (
+          !persistence ||
+          !runtime ||
+          typeof artifactId !== "string" ||
+          typeof revisionId !== "string"
+        ) {
+          setFeedback({
+            kind: "error",
+            message: "Die Artefaktänderung konnte nicht gespeichert werden. Versuche es erneut.",
+          });
+          return;
+        }
+
+        const startedAt = current.startedAt;
+        const hydrationGeneration = hydrationGenerationRef.current;
+        const restartGeneration = restartGenerationRef.current;
+        const isCurrentAttempt = () =>
+          !restartPendingRef.current &&
+          hydrationGenerationRef.current === hydrationGeneration &&
+          restartGenerationRef.current === restartGeneration &&
+          currentPersistenceRef.current === persistence &&
+          progressRef.current.startedAt === startedAt &&
+          progressRef.current.activeStepId === stepId &&
+          !guidedReplayStepIdRef.current;
+        if (!isCurrentAttempt()) return;
+
+        guidedArtifactRevisionPendingRef.current = true;
+        try {
+          const nextProgress = applyValidationResult(
+            recordLastAction(current, event.type),
+            scenario,
+            stepId,
+            result,
+            now,
+            { countNearMiss: true },
+          );
+          const authoritative = await saveGuidedArtifactRevisionStep(
+            persistence,
+            runtime.id,
+            artifactId,
+            revisionId,
+            nextProgress,
+            isCurrentAttempt,
+          );
+          if (!isCurrentAttempt()) return;
+          const savedProgress = authoritative ?? nextProgress;
+          // The next serialized runtime event may run before React commits this
+          // update. Keep its validation view on the authoritative durable step.
+          progressRef.current = savedProgress;
+          setProgress(savedProgress);
+          if (
+            savedProgress.startedAt !== startedAt ||
+            savedProgress.activeStepId !== nextProgress.activeStepId
+          ) {
+            setFeedback({
+              kind: "error",
+              message:
+                "Der Lernfortschritt wurde zwischenzeitlich geändert. Prüfe den Schritt erneut.",
+            });
+            return;
+          }
+          setVisibleHelpLevel(0);
+          setStateRecovery(null);
+          setFeedback({ kind: "success", message: step.successMessage });
+        } catch {
+          if (!isCurrentAttempt()) return;
+          setFeedback({
+            kind: "error",
+            message:
+              "Die Artefaktänderung wurde nicht dauerhaft gespeichert. Wende die Revision erneut an.",
+          });
+        } finally {
+          guidedArtifactRevisionPendingRef.current = false;
+        }
+        return;
+      }
+
       if (result.outcome === "pass") {
         applyResult(result);
         setVisibleHelpLevel(0);
@@ -1056,14 +1205,51 @@ export function TrainingProvider({
       );
     };
 
+    // Guided events can arrive in the same browser task (apply revision, then
+    // verify). Validation and durable revision writes are asynchronous, so
+    // processing the next event against the old active step would drop it.
+    // Serialize events for this mounted scenario only; other modes retain their
+    // existing event handling. Each queued event still checks its attempt
+    // generation before running, so a restart/unmount cannot replay old input.
+    let disposed = false;
+    let guidedEventTail: Promise<void> = Promise.resolve();
     const subscriber = (event: TrainingEvent) => {
-      void handleEvent(event);
+      if (mode !== "guided") {
+        void handleEvent(event);
+        return;
+      }
+      const hydrationGeneration = hydrationGenerationRef.current;
+      const restartGeneration = restartGenerationRef.current;
+      guidedEventTail = guidedEventTail
+        .then(async () => {
+          if (
+            disposed ||
+            restartPendingRef.current ||
+            hydrationGenerationRef.current !== hydrationGeneration ||
+            restartGenerationRef.current !== restartGeneration ||
+            currentPersistenceRef.current !== persistence
+          ) {
+            return;
+          }
+          await handleEvent(event);
+        })
+        .catch((cause: unknown) => {
+          // Keep the queue usable after a failed event without claiming that
+          // the step succeeded or silently swallowing the failure.
+          if (disposed) return;
+          console.error("[training-state] Guided event processing failed", cause);
+          setFeedback({
+            kind: "error",
+            message: "Das Ereignis konnte nicht verarbeitet werden. Wiederhole den Schritt.",
+          });
+        });
     };
     const unsubscribes = scenarioRuntimes.map((runtime) => runtime.subscribe(subscriber));
     return () => {
+      disposed = true;
       for (const unsubscribe of unsubscribes) unsubscribe();
     };
-  }, [scenario, scenarioRuntimes, mode, markChallengeTimedOut, finishGuidedReplay]);
+  }, [scenario, scenarioRuntimes, mode, persistence, markChallengeTimedOut, finishGuidedReplay]);
 
   useEffect(() => {
     if (feedback?.kind !== "success") return;
@@ -1158,7 +1344,7 @@ export function TrainingProvider({
         setCompletionSaveRetryToken((current) => current + 1);
       },
       revealHelp: () => {
-        if (mode !== "guided" || visibleHelpLevel >= 3) return;
+        if (restartPendingRef.current || mode !== "guided" || visibleHelpLevel >= 3) return;
         const replayStepId = guidedReplayStepIdRef.current;
         const stepId = replayStepId ?? progressRef.current.activeStepId;
         if (!stepId) return;
@@ -1170,7 +1356,7 @@ export function TrainingProvider({
       },
       resetHelp: () => setVisibleHelpLevel(0),
       completeExplanationStep: () => {
-        if (mode !== "guided") return;
+        if (restartPendingRef.current || mode !== "guided") return;
         const replayStepId = guidedReplayStepIdRef.current;
         const stepId = replayStepId ?? progressRef.current.activeStepId;
         if (!stepId) return;
@@ -1183,7 +1369,7 @@ export function TrainingProvider({
         completeStep(step.id, step.successMessage);
       },
       skipOptionalSteps: () => {
-        if (mode !== "guided" || guidedReplayStepIdRef.current) return;
+        if (restartPendingRef.current || mode !== "guided" || guidedReplayStepIdRef.current) return;
         const current = progressRef.current;
         const step = scenario.steps.find((candidate) => candidate.id === current.activeStepId);
         if (!step?.optional) return;
@@ -1196,26 +1382,51 @@ export function TrainingProvider({
         });
       },
       restart: () => {
-        guidedReplayStepIdRef.current = null;
-        setGuidedReplayStepId(null);
-        if (guidedNavigationCoordinator) {
-          void guidedNavigationCoordinator.reset(scenario.steps.map((step) => step.id));
-        }
-        for (const runtime of scenarioRuntimes) {
-          if (persistence) {
-            void persistence.deleteRuntimeSnapshot(runtime.id).catch(() => undefined);
-            void persistence
-              .deleteRuntimeSnapshot(guidedRecoveryCheckpointRuntimeId(runtime.id))
-              .catch(() => undefined);
-          }
-          runtime.reset?.();
-        }
-        setProgress(newSession(scenario, subject));
-        setVisibleHelpLevel(0);
-        setFeedback(null);
-        setStateRecovery(null);
+        if (restartPendingRef.current || guidedNavigationBusyRef.current) return;
+        restartGenerationRef.current += 1;
+        restartPendingRef.current = true;
+        guidedNavigationBusyRef.current = true;
+        setGuidedNavigationPending(true);
+        const generation = hydrationGenerationRef.current;
+        const isCurrent = () =>
+          hydrationGenerationRef.current === generation &&
+          currentPersistenceRef.current === persistence;
+        void restartAfterRuntimeCleanup(
+          persistence,
+          guidedNavigationCoordinator
+            ? () => guidedNavigationCoordinator.reset(scenario.steps.map((step) => step.id))
+            : null,
+          scenarioRuntimes.flatMap((runtime) => [
+            runtime.id,
+            guidedRecoveryCheckpointRuntimeId(runtime.id),
+          ]),
+          () => {
+            if (!isCurrent()) return;
+            for (const runtime of scenarioRuntimes) runtime.reset?.();
+            guidedReplayStepIdRef.current = null;
+            setGuidedReplayStepId(null);
+            setProgress(newSession(scenario, subject));
+            setVisibleHelpLevel(0);
+            setFeedback(null);
+            setStateRecovery(null);
+          },
+        )
+          .catch(() => {
+            if (!isCurrent()) return;
+            setFeedback({
+              kind: "error",
+              message:
+                "Der Neustart konnte nicht abgeschlossen werden. Dein bisheriger Lernfortschritt bleibt erhalten. Versuche es erneut.",
+            });
+          })
+          .finally(() => {
+            restartPendingRef.current = false;
+            guidedNavigationBusyRef.current = false;
+            if (isCurrent()) setGuidedNavigationPending(false);
+          });
       },
       registerMistake: (message: string) => {
+        if (restartPendingRef.current) return;
         if (!guidedReplayStepIdRef.current) {
           setProgress((current) => recordMistake(current));
         }
