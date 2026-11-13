@@ -465,6 +465,76 @@ test("failed Cognito configuration is retried after a transient rejection", asyn
   assert.equal(configureCalls, 2, "successful retry is cached");
 });
 
+test("registration, confirmation and code resend hide raw Cognito failures (#573)", async () => {
+  const email = "learner@example.test";
+  const operations = [
+    {
+      label: "Registrierung",
+      execute: (providerError: Error) => {
+        const service = createCognitoAuthService({
+          signUpWithPassword: async () => {
+            throw providerError;
+          },
+        } as unknown as CognitoAuthClient);
+        return service.signUp({ email, password: "password" });
+      },
+    },
+    {
+      label: "E-Mail-Bestätigung",
+      execute: (providerError: Error) => {
+        const service = createCognitoAuthService({
+          confirmSignUp: async () => {
+            throw providerError;
+          },
+        } as unknown as CognitoAuthClient);
+        return service.confirmSignUp({ email, confirmationCode: "123456" });
+      },
+    },
+    {
+      label: "Bestätigungscode",
+      execute: (providerError: Error) => {
+        const service = createCognitoAuthService({
+          resendSignUpCode: async () => {
+            throw providerError;
+          },
+        } as unknown as CognitoAuthClient);
+        return service.resendSignUpCode({ email });
+      },
+    },
+  ];
+
+  for (const operation of operations) {
+    for (const name of ["NotAuthorizedException", "TimeoutError"]) {
+      const providerError = Object.assign(new Error("private Cognito endpoint and account"), {
+        name,
+      });
+      await assert.rejects(
+        operation.execute(providerError),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.cause === providerError &&
+          error.message.includes(operation.label) &&
+          !error.message.includes("private Cognito") &&
+          (name === "TimeoutError"
+            ? error.message.includes("vorübergehend") && error.message.includes("später")
+            : !error.message.includes("vorübergehend")),
+        operation.label + " must not leak the provider message for " + name,
+      );
+    }
+
+    const betaError = new Error("BETA_ACCESS_DENIED: internal group policy");
+    await assert.rejects(
+      operation.execute(betaError),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message ===
+          "Diese geschlossene Beta ist aktuell nur für eingeladene Tester verfügbar." &&
+        error.cause === betaError,
+      operation.label + " must preserve the safe beta-access message",
+    );
+  }
+});
+
 test("sign-in failures expose a neutral German message, not the Cognito provider text", async () => {
   const providerError = Object.assign(new Error("There is already a signed in user."), {
     name: "UserAlreadyAuthenticatedException",

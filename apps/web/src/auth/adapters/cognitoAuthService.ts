@@ -70,6 +70,34 @@ function safeSignInError(error: unknown): Error {
   );
 }
 
+const AUTH_ACTION_ERROR_MESSAGES = {
+  signUp: {
+    generic: "Registrierung fehlgeschlagen. Bitte überprüfe deine Angaben und versuche es erneut.",
+    temporary: "Die Registrierung ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
+  },
+  confirmSignUp: {
+    generic: "E-Mail-Bestätigung fehlgeschlagen. Bitte überprüfe den Code und versuche es erneut.",
+    temporary: "Die E-Mail-Bestätigung ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
+  },
+  resendSignUpCode: {
+    generic: "Bestätigungscode konnte nicht gesendet werden. Bitte versuche es erneut.",
+    temporary: "Der Bestätigungscode konnte vorübergehend nicht gesendet werden. Bitte versuche es später erneut.",
+  },
+} as const;
+
+function safeAuthActionError(
+  error: unknown,
+  operation: keyof typeof AUTH_ACTION_ERROR_MESSAGES,
+): Error {
+  const betaError = betaAccessError(error);
+  if (betaError) return betaError;
+
+  const messages = AUTH_ACTION_ERROR_MESSAGES[operation];
+  return new Error(isTemporarySignInError(error) ? messages.temporary : messages.generic, {
+    cause: error,
+  });
+}
+
 export function createCognitoAuthService(
   client: CognitoAuthClient = createAmplifyCognitoClient(),
 ): AuthService {
@@ -130,9 +158,7 @@ export function createCognitoAuthService(
       try {
         outcome = await client.signUpWithPassword(request.email, request.password);
       } catch (error) {
-        const mapped = betaAccessError(error);
-        if (mapped) throw mapped;
-        throw error;
+        throw safeAuthActionError(error, "signUp");
       }
 
       if (outcome.status === "requires_action") {
@@ -154,17 +180,25 @@ export function createCognitoAuthService(
     },
 
     async confirmSignUp(request) {
-      const outcome = await client.confirmSignUp(request.email, request.confirmationCode);
+      let outcome: Awaited<ReturnType<CognitoAuthClient["confirmSignUp"]>>;
+      try {
+        outcome = await client.confirmSignUp(request.email, request.confirmationCode);
+      } catch (error) {
+        throw safeAuthActionError(error, "confirmSignUp");
+      }
       if (outcome !== "done") {
         throw new Error("Registration confirmation requires an additional verification step.");
       }
     },
 
     async resendSignUpCode(request) {
-      return {
-        email: request.email,
-        destination: await client.resendSignUpCode(request.email),
-      };
+      let destination: Awaited<ReturnType<CognitoAuthClient["resendSignUpCode"]>>;
+      try {
+        destination = await client.resendSignUpCode(request.email);
+      } catch (error) {
+        throw safeAuthActionError(error, "resendSignUpCode");
+      }
+      return { email: request.email, destination };
     },
 
     async signOut() {
