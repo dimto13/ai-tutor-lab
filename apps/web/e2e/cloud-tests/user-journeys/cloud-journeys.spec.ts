@@ -174,16 +174,18 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
     const initialProfileLoad = captureProfileLoad(primaryPage);
     await signInAs(primaryPage, "CLOUD_TEST");
     const initialServerName = await readProfileNameFromServer(await initialProfileLoad);
+    // This test mutates the real synthetic account: without an existing persisted name,
+    // restoring a UI fallback would leave a newly-created profile behind after the test.
+    if (!initialServerName || initialServerName.trim() !== initialServerName) {
+      throw new Error("CLOUD-10 requires an existing normalized primary test profile for cleanup.");
+    }
+    originalName = initialServerName;
     const primarySettings = await openAccountSettings(primaryPage);
     const primaryName = primarySettings.getByRole("textbox", { name: "Name" });
     await expect(
       primarySettings.getByRole("button", { name: "Speichern", exact: true }),
     ).toBeEnabled();
-    if (initialServerName?.trim()) {
-      await expect(primaryName).toHaveValue(initialServerName);
-    }
-    originalName = await primaryName.inputValue();
-    expect(originalName.trim()).not.toBe("");
+    await expect(primaryName).toHaveValue(originalName);
     const marker = `cloud-10-${randomUUID()}`;
     await primaryName.fill(marker);
     changed = true;
