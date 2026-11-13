@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Page, type Response } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page, type Response } from "@playwright/test";
 import {
   closeAccountSettings,
   openAccountSettings,
@@ -44,6 +44,12 @@ async function readProfileNameFromServer(response: Response): Promise<string | n
     "server profile displayName must be a string or null",
   ).toBe(true);
   return typeof record.displayName === "string" ? record.displayName : null;
+}
+
+async function readTenantLabel(settings: Locator): Promise<string> {
+  const label = settings.getByText("Mandant", { exact: true }).locator("..").locator("p");
+  await expect(label).toHaveText(/^Mandant: .+$/);
+  return (await label.innerText()).trim();
 }
 
 async function signInAs(page: Page, prefix: string): Promise<void> {
@@ -181,6 +187,7 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
     }
     originalName = initialServerName;
     const primarySettings = await openAccountSettings(primaryPage);
+    const primaryTenant = await readTenantLabel(primarySettings);
     const primaryName = primarySettings.getByRole("textbox", { name: "Name" });
     await expect(
       primarySettings.getByRole("button", { name: "Speichern", exact: true }),
@@ -204,6 +211,14 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
         "an independent server profile must not contain another user's marker",
       ).not.toBe(marker);
       const settings = await openAccountSettings(page);
+      const peerTenant = await readTenantLabel(settings);
+      if (prefix === "CLOUD_TEST_PEER") {
+        expect(peerTenant, "peer account must belong to the primary tenant").toBe(primaryTenant);
+      } else {
+        expect(peerTenant, "other-tenant account must have a distinct tenant").not.toBe(
+          primaryTenant,
+        );
+      }
       await expect(settings.getByRole("button", { name: "Speichern", exact: true })).toBeEnabled();
       const peerInput = settings.getByRole("textbox", { name: "Name" });
       if (peerServerName?.trim()) {
