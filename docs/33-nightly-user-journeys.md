@@ -30,7 +30,11 @@ Repository, GitHub-Kommentaren, Screenshots oder Berichten.
 Die Matrix ist bewusst nicht vollständig. Weder `CLOUD-5` noch `CLOUD-8` dürfen
 durch einen Modell-Fallback, eine direkte GraphQL-Submission oder eine erfundene
 Inbox-Quittung grün werden. `CLOUD-10` verwendet zwei weitere echte Cognito-Testidentitäten und prüft
-über das UI serverpersistierte Profilisolation mit anschließender Wiederherstellung.
+über reale `loadUserProfile`-Antworten serverpersistierte Profilisolation mit
+anschließender Wiederherstellung. `CLOUD_TEST_PEER_*` muss tatsächlich demselben
+Mandanten wie `CLOUD_TEST_*` angehören; `CLOUD_TEST_OTHER_TENANT_*` muss einem
+anderen Mandanten angehören. Der Test prüft beide Zuordnungen an den angezeigten
+Cognito-Mandantenkennungen und bricht bei Fehlkonfiguration ab.
 Die vorhandenen Backend-Isolationstests bleiben aktiv.
 
 ## Voraussetzungen
