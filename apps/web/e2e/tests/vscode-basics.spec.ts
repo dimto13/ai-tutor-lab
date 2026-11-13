@@ -150,6 +150,25 @@ test("Explore: Search distinguishes no workspace from missing results", async ({
   ).toBeVisible();
 });
 
+test("Explore: Find in Files shortcut opens Search only inside the simulator", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  const explorer = page.getByRole("button", { name: "Explorer", exact: true });
+  const search = page.getByRole("searchbox", { name: "Search files" });
+
+  await explorer.focus();
+  await page.keyboard.press("Control+Shift+F");
+  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+
+  await explorer.click();
+  await expect(search).not.toBeVisible();
+  await page.getByPlaceholder("Frage an den Tutor…").focus();
+  await page.keyboard.press("Control+Shift+F");
+  await expect(search).not.toBeVisible();
+});
+
 test("Explore: alle Hauptmenüs öffnen vollständig und werden als Lernoberflächen erkannt", async ({
   page,
 }) => {

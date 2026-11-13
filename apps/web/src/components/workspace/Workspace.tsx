@@ -336,6 +336,18 @@ export function Workspace() {
   return (
     <div
       ref={runtimeRootRef}
+      onKeyDownCapture={(event) => {
+        // Match VS Code's Find in Files shortcut without intercepting platform inputs.
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.shiftKey &&
+          !event.altKey &&
+          event.key.toLowerCase() === "f"
+        ) {
+          event.preventDefault();
+          openView("search", "vscode.activityBar.search");
+        }
+      }}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-editor"
     >
       <div className="relative flex h-8 min-w-0 shrink-0 items-center border-b border-border bg-panel px-1 text-[12px] text-foreground/85 sm:px-2">
