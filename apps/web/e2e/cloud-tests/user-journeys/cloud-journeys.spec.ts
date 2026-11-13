@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Locator, type Page, type Response } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Response,
+} from "@playwright/test";
 import {
   closeAccountSettings,
   openAccountSettings,
