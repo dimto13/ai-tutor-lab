@@ -126,6 +126,25 @@ test("Explore: Search finds workspace file contents and opens matching files", a
   );
 });
 
+test("Explore: Search distinguishes no workspace from missing results", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  await search.fill("README");
+  await expect(page.getByText("Open a folder or workspace to search files.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Search results" })).toHaveCount(0);
+
+  await openFileMenu(page);
+  await page.getByRole("menuitem", { name: /Open Folder/ }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(search).toHaveValue("README");
+  await expect(
+    page.getByRole("region", { name: "Search results" }).getByRole("button", { name: "README.md" }),
+  ).toBeVisible();
+});
+
 test("Explore: alle Hauptmenüs öffnen vollständig und werden als Lernoberflächen erkannt", async ({
   page,
 }) => {
