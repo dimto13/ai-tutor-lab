@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Response } from "@playwright/test";
 import {
   closeAccountSettings,
   openAccountSettings,
@@ -15,6 +15,35 @@ function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is required for real Cognito cloud journeys.`);
   return name.endsWith("_PASSWORD") ? value : value.trim();
+}
+
+// Register before login/reload: a negative UI assertion alone can pass before the
+// other user's real authenticated server-side profile has finished loading.
+function captureProfileLoad(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      (response.request().postData() ?? "").includes("loadUserProfile"),
+  );
+}
+
+async function readProfileNameFromServer(response: Response): Promise<string | null> {
+  expect(response.ok(), "authenticated profile load must return HTTP success").toBe(true);
+  const body = (await response.json()) as {
+    data?: { loadUserProfile?: { displayName?: unknown } | null };
+    errors?: unknown[];
+  };
+  expect(body.errors ?? []).toEqual([]);
+  expect(body.data, "server must return loadUserProfile result").toHaveProperty("loadUserProfile");
+  const record = body.data?.loadUserProfile;
+  if (record == null) return null;
+  expect(
+    record.displayName === undefined ||
+      record.displayName === null ||
+      typeof record.displayName === "string",
+    "server profile displayName must be a string or null",
+  ).toBe(true);
+  return typeof record.displayName === "string" ? record.displayName : null;
 }
 
 async function signInAs(page: Page, prefix: string): Promise<void> {
@@ -142,9 +171,17 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
     const primaryContext = await browser.newContext({ baseURL });
     contexts.push(primaryContext);
     primaryPage = await primaryContext.newPage();
+    const initialProfileLoad = captureProfileLoad(primaryPage);
     await signInAs(primaryPage, "CLOUD_TEST");
+    const initialServerName = await readProfileNameFromServer(await initialProfileLoad);
     const primarySettings = await openAccountSettings(primaryPage);
     const primaryName = primarySettings.getByRole("textbox", { name: "Name" });
+    await expect(
+      primarySettings.getByRole("button", { name: "Speichern", exact: true }),
+    ).toBeEnabled();
+    if (initialServerName?.trim()) {
+      await expect(primaryName).toHaveValue(initialServerName);
+    }
     originalName = await primaryName.inputValue();
     expect(originalName.trim()).not.toBe("");
     const marker = `cloud-10-${randomUUID()}`;
@@ -157,14 +194,28 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
       const context = await browser.newContext({ baseURL });
       contexts.push(context);
       const page = await context.newPage();
+      const peerProfileLoad = captureProfileLoad(page);
       await signInAs(page, prefix);
+      const peerServerName = await readProfileNameFromServer(await peerProfileLoad);
+      expect(
+        peerServerName,
+        "an independent server profile must not contain another user's marker",
+      ).not.toBe(marker);
       const settings = await openAccountSettings(page);
-      await expect(settings.getByRole("textbox", { name: "Name" })).not.toHaveValue(marker);
+      await expect(settings.getByRole("button", { name: "Speichern", exact: true })).toBeEnabled();
+      const peerInput = settings.getByRole("textbox", { name: "Name" });
+      if (peerServerName?.trim()) {
+        await expect(peerInput).toHaveValue(peerServerName);
+      }
+      await expect(peerInput).not.toHaveValue(marker);
       await closeAccountSettings(settings);
     }
 
+    const reloadedProfile = captureProfileLoad(primaryPage);
     await primaryPage.reload();
+    expect(await readProfileNameFromServer(await reloadedProfile)).toBe(marker);
     const persisted = await openAccountSettings(primaryPage);
+    await expect(persisted.getByRole("button", { name: "Speichern", exact: true })).toBeEnabled();
     await expect(persisted.getByRole("textbox", { name: "Name" })).toHaveValue(marker);
     await closeAccountSettings(persisted);
   } catch (error) {
