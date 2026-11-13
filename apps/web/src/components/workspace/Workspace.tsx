@@ -114,6 +114,7 @@ export function Workspace() {
   const terminalRef = useRef<HTMLDivElement>(null);
   const terminalInputRef = useRef<HTMLInputElement>(null);
   const newFileRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const container = runtimeRootRef.current;
@@ -159,6 +160,10 @@ export function Workspace() {
   }, [newFileName]);
 
   useEffect(() => {
+    if (view === "search") searchInputRef.current?.focus();
+  }, [view]);
+
+  useEffect(() => {
     if (panelOpen && activePanel === "terminal") terminalInputRef.current?.focus();
   }, [panelOpen, activePanel]);
 
@@ -173,6 +178,7 @@ export function Workspace() {
   const openView = (next: View, target: string) => {
     inspect(target);
     setView(next);
+    if (next === "search" && view === "search") searchInputRef.current?.focus();
     if (next === "explorer") workspaceBus.emit("explorer.opened");
   };
 
@@ -414,6 +420,7 @@ export function Workspace() {
               ) : view === "search" ? (
                 <div className="px-2 py-3">
                   <input
+                    ref={searchInputRef}
                     type="search"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}

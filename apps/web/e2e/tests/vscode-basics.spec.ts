@@ -111,6 +111,11 @@ test("Explore: Search finds workspace file contents and opens matching files", a
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search files" });
   await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+
+  // Selecting the already-open Search view should restore keyboard focus too.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(search).toBeFocused();
 
   await search.fill("UNIQUE search PHRASE");
   const results = page.getByRole("region", { name: "Search results" });
