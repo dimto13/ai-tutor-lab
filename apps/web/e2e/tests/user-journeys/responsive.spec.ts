@@ -84,6 +84,17 @@ for (const viewport of viewports) {
     await tutorToggle.click();
     await expect(page.getByTestId("tutor-chat-expanded")).toBeVisible();
 
+    // Opening the Tutor is insufficient if its message composer is clipped on short screens.
+    // Check actual geometry and hit-testing before Playwright can scroll the input into view.
+    const tutorInput = page.getByPlaceholder("Frage an den Tutor…");
+    await expectWithinViewport(page, tutorInput);
+    await tutorInput.fill("Ist der Tutor im Querformat bedienbar?");
+    await expect(tutorInput).toHaveValue("Ist der Tutor im Querformat bedienbar?");
+
+    const tutorSend = page.getByRole("button", { name: "Senden", exact: true });
+    await expectWithinViewport(page, tutorSend);
+    await expect(tutorSend).toBeEnabled();
+
     const tutorClose = page.getByTestId("tutor-chat-close");
     await expectWithinViewport(page, tutorClose);
     await tutorClose.click();
