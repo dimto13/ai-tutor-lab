@@ -77,13 +77,22 @@ if [[ "$(git ls-remote origin refs/heads/deploy | awk '{print $1}')" != "$CLOUD_
   echo "deploy moved before acceptance" >&2
   exit 3
 fi
+# The report must never be labeled with a deploy SHA while running tests
+# from an unrelated branch, an older checkout or locally modified source.
+if [[ "$(git rev-parse --verify HEAD)" != "$CLOUD_RELEASE_SHA" ]] || \
+   [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  echo "Nightly requires a clean checkout of the exact deploy SHA" >&2
+  exit 3
+fi
 set +e
 ./apps/web/e2e/node_modules/.bin/playwright test \
   --config apps/web/e2e/nightly.playwright.config.ts
 test_exit=$?
 set -e
-if [[ "$(git ls-remote origin refs/heads/deploy | awk '{print $1}')" != "$CLOUD_RELEASE_SHA" ]]; then
-  echo "deploy moved during acceptance; invalidate all evidence" >&2
+if [[ "$(git ls-remote origin refs/heads/deploy | awk '{print $1}')" != "$CLOUD_RELEASE_SHA" ]] || \
+   [[ "$(git rev-parse --verify HEAD)" != "$CLOUD_RELEASE_SHA" ]] || \
+   [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  echo "deploy SHA, checkout or tracked source changed; invalidate all evidence" >&2
   exit 3
 fi
 if (( test_exit != 0 )); then
@@ -95,9 +104,16 @@ exit 0
 
 Exitcode **0** nur bei vollständiger grüner Suite mit **allen zehn** CLOUD-IDs;
 **1** bei fehlgeschlagenen oder nicht implementierten Journeys, **2** bei fehlender
-Basis-Konfiguration, **3** bei verändertem `deploy`-SHA. Der Shell-Wrapper
-überprüft den Ref ausdrücklich vor und nach der Ausführung; die Konfiguration
-validiert zusätzlich das SHA-Format. Ein abgebrochener Test ist niemals PASS.
+Basis-Konfiguration, **3** bei verändertem `deploy`-SHA, falschem lokalem
+Checkout oder geänderten getrackten Dateien. Der Shell-Wrapper prüft den
+`deploy`-Ref, den ausgecheckten Commit und einen sauberen getrackten Arbeitsbaum
+vor **und** nach der Ausführung. Die Nightly-Konfiguration erzwingt zusätzlich
+`HEAD === CLOUD_RELEASE_SHA` und einen sauberen Arbeitsbaum, **bevor** sie
+Playwright startet. Bereite deshalb einen separaten, sauberen Checkout des exakten
+`deploy`-Commits vor; ein beliebiger `main`-/Feature-Checkout ist unzulässig.
+Dieser lokale SHA-Abgleich ersetzt nicht den separaten Nachweis, dass Amplify
+genau diesen Commit tatsächlich erfolgreich ausliefert. Ein abgebrochener Test
+ist niemals PASS.
 
 ## Berichte und Schutz
 
