@@ -252,6 +252,14 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
         await settings.getByRole("textbox", { name: "Name" }).fill(originalName);
         await settings.getByRole("button", { name: "Speichern", exact: true }).click();
         await expect(settings).toBeHidden();
+        // Closing the dialog alone is not evidence that the original server
+        // profile was restored. Reload and require a fresh authenticated read.
+        const restorationLoad = captureProfileLoad(primaryPage);
+        await primaryPage.reload();
+        expect(
+          await readProfileNameFromServer(await restorationLoad),
+          "CLOUD-10 must restore the original server-persisted test profile name",
+        ).toBe(originalName);
       } catch (error) {
         cleanupError = error;
       }
