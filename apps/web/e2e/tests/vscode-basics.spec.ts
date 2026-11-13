@@ -169,6 +169,29 @@ test("Explore: Find in Files shortcut opens Search only inside the simulator", a
   await expect(search).not.toBeVisible();
 });
 
+test("Explore: Edit menu Find in Files opens Search and focuses its input", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  const explorer = page.getByRole("button", { name: "Explorer", exact: true });
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  const editMenu = page.getByRole("menu", { name: "Edit menu" });
+
+  await explorer.click();
+  await page.locator('[data-highlight="vscode.menu.edit"]').click();
+  await expect(editMenu).toBeVisible();
+  await editMenu.getByRole("menuitem", { name: /Find in Files/ }).click();
+
+  await expect(editMenu).not.toBeVisible();
+  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+
+  // Re-running the menu action while Search is already open restores focus.
+  await page.locator('[data-highlight="vscode.menu.edit"]').click();
+  await editMenu.getByRole("menuitem", { name: /Find in Files/ }).click();
+  await expect(search).toBeFocused();
+});
+
 test("Explore: alle Hauptmenüs öffnen vollständig und werden als Lernoberflächen erkannt", async ({
   page,
 }) => {
