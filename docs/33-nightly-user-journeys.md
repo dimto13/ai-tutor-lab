@@ -42,6 +42,13 @@ Die vorhandenen Backend-Isolationstests bleiben aktiv.
   `CLOUD_TEST_PASSWORD` für die dedizierte Cognito-Testidentität. Die übrigen
   `CLOUD_TEST_PEER_*`, `CLOUD_TEST_OTHER_TENANT_*` und `CLOUD_TEST_PERSONAL_*`
   werden von den bestehenden Cloud-Tests benötigt.
+- Für `CLOUD-10` muss die primäre dedizierte `CLOUD_TEST`-Identität bereits einen
+  **serverseitig gespeicherten, nicht leeren und normalisierten Profilnamen** besitzen.
+  Der Test liest diesen Ausgangswert vor der Änderung über `loadUserProfile`, vergleicht
+  serverseitige Werte aller Testkonten und stellt den Ursprungsnamen wieder her.
+  Fehlt der gespeicherte Ausgangswert, bricht der Test **vor jeglicher Änderung** ab,
+  statt versehentlich ein neues Profil anzulegen. Ein bloßer UI-Fallback auf E-Mail
+  oder Cognito-Namen ist kein wiederherstellbarer Datenbankzustand.
 - `CLOUD_RELEASE_SHA`: 40-stelliger **live ermittelter** SHA des Branches `deploy`.
   `CLOUD_ENVIRONMENT` ist eine rein beschreibende Umgebung; `NIGHTLY_REPORT_DIR`
   ist ein privates lokales Artefaktverzeichnis. Keine GitHub-Write-Tokens im Browser.
