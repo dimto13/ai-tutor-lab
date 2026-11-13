@@ -101,6 +101,15 @@ async function finishGuidedSteps(page: Page): Promise<number> {
     const title = ((await currentStep.textContent()) ?? "").trim();
     const step = guidedSteps.find((candidate) => title.endsWith(candidate.title));
     expect(step, `unexpected guided step "${title}"`).toBeTruthy();
+    if (step === guidedSteps[guidedSteps.length - 1]) {
+      // A restored Guided session can reach step 4 while the artifact runtime no longer
+      // contains the applied revision. Verify that contract before mutating the artifact:
+      // clicking "Geprüft" without the revision cannot satisfy this step's validator.
+      await expect(
+        page.locator('button[data-highlight="artifact.preview.applyRevision"]'),
+        "Guided session and artifact runtime disagree: the applied revision is missing",
+      ).toHaveAttribute("data-revision-applied", "true");
+    }
     await step!.action(page).click();
     if (step === guidedSteps[guidedSteps.length - 1]) break;
     const next = guidedSteps[guidedSteps.indexOf(step!) + 1]!;
