@@ -97,6 +97,7 @@ async function completeGuidedTraining(page: Page): Promise<number> {
 
 async function finishGuidedSteps(page: Page): Promise<number> {
   const currentStep = page.locator("#guided-current-step-title");
+  const initialStepTitle = ((await currentStep.textContent()) ?? "").trim();
   for (let remaining = guidedSteps.length; remaining > 0; remaining -= 1) {
     const title = ((await currentStep.textContent()) ?? "").trim();
     const step = guidedSteps.find((candidate) => title.endsWith(candidate.title));
@@ -107,7 +108,7 @@ async function finishGuidedSteps(page: Page): Promise<number> {
       // clicking "Geprüft" without the revision cannot satisfy this step's validator.
       await expect(
         page.locator('button[data-highlight="artifact.preview.applyRevision"]'),
-        "Guided session and artifact runtime disagree: the applied revision is missing",
+        `Guided session/runtime revision mismatch: expected applied revision before verification (test entered at "${initialStepTitle}")`,
       ).toHaveAttribute("data-revision-applied", "true");
     }
     await step!.action(page).click();
