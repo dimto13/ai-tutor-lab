@@ -424,7 +424,11 @@ export function Workspace() {
                   <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                     Plattform-Hinweis: Durchsuche Dateien und Inhalte im aktuellen Arbeitskontext.
                   </p>
-                  {normalizedSearchQuery ? (
+                  {!repoOpen ? (
+                    <p className="mt-3 px-1 text-xs text-muted-foreground">
+                      Open a folder or workspace to search files.
+                    </p>
+                  ) : normalizedSearchQuery ? (
                     <div role="region" aria-label="Search results" className="mt-3">
                       <p className="mb-1 px-1 text-[11px] text-muted-foreground">
                         {searchResults.length} {searchResults.length === 1 ? "result" : "results"}
