@@ -180,6 +180,69 @@ test("a rejected forced token refresh also clears the local session", async () =
   assert.equal(cleared, 1);
 });
 
+test("definitive Cognito token rejections always complete local cleanup", async () => {
+  // Match the definitive refresh-error names used by Amplify's TokenOrchestrator.
+  // Unlike transient failures, these cannot preserve the rejected credentials.
+  const rejectedNames = [
+    "NotAuthorizedException",
+    "TokenRevokedException",
+    "UserNotFoundException",
+    "PasswordResetRequiredException",
+    "UserNotConfirmedException",
+    "RefreshTokenReuseException",
+    "UserUnAuthenticatedException",
+  ];
+
+  for (const name of rejectedNames) {
+    let localCleanupCalls = 0;
+    const client = createAmplifyCognitoClient({
+      configure: async () => undefined,
+      clearRejectedSession: async () => {
+        localCleanupCalls += 1;
+      },
+      authApi: {
+        fetchAuthSession: async () => {
+          throw Object.assign(new Error("Rejected Cognito token"), { name });
+        },
+        signOut: async () => {
+          throw new Error("Definitive refresh rejection must not use remote sign-out");
+        },
+      } as unknown as AuthApi,
+    });
+
+    assert.equal(await client.getSession(true), null, `${name} must invalidate the session`);
+    assert.equal(localCleanupCalls, 1, `${name} must finish exactly one local cleanup`);
+  }
+});
+
+test("temporary Cognito refresh errors preserve the local session for later retry", async () => {
+  const transientNames = [
+    "NetworkError",
+    "TimeoutError",
+    "ServiceUnavailableException",
+    "TooManyRequestsException",
+    "InternalErrorException",
+  ];
+
+  for (const name of transientNames) {
+    let localCleanupCalls = 0;
+    const client = createAmplifyCognitoClient({
+      configure: async () => undefined,
+      clearRejectedSession: async () => {
+        localCleanupCalls += 1;
+      },
+      authApi: {
+        fetchAuthSession: async () => {
+          throw Object.assign(new Error("Temporary Cognito failure"), { name });
+        },
+      } as unknown as AuthApi,
+    });
+
+    await assert.rejects(client.getSession(true), { name }, `${name} should remain retryable`);
+    assert.equal(localCleanupCalls, 0, `${name} must not delete valid cached credentials`);
+  }
+});
+
 test("transient GetUser errors do not discard potentially valid tokens", async () => {
   let cleared = 0;
   const client = createAmplifyCognitoClient({

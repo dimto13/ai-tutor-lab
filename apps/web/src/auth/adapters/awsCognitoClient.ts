@@ -64,7 +64,11 @@ const OAUTH_CALLBACK_TIMEOUT_MS = 15_000;
 const TENANT_GROUP_PREFIX = "tenant:";
 const REJECTED_SESSION_ERRORS = new Set([
   "NotAuthorizedException",
+  "TokenRevokedException",
   "UserNotFoundException",
+  "PasswordResetRequiredException",
+  "UserNotConfirmedException",
+  "RefreshTokenReuseException",
   "UserUnAuthenticatedException",
 ]);
 
