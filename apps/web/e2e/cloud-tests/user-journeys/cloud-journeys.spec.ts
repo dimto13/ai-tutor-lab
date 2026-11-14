@@ -294,7 +294,23 @@ test("[CLOUD-10] account preference changes remain isolated across users and ten
         cleanupError = error;
       }
     }
-    await Promise.allSettled(contexts.map((context) => context.close()));
+    const closeFailures: unknown[] = [];
+    for (const result of await Promise.allSettled(contexts.map((context) => context.close()))) {
+      if (result.status === "rejected") closeFailures.push(result.reason);
+    }
+    if (closeFailures.length > 0) {
+      const closeError = new AggregateError(
+        closeFailures,
+        "CLOUD-10 could not close every authenticated browser context.",
+      );
+      cleanupError =
+        cleanupError === undefined
+          ? closeError
+          : new AggregateError(
+              [cleanupError, closeError],
+              "CLOUD-10 failed both account restoration and browser context cleanup.",
+            );
+    }
   }
   if (mainError !== undefined && cleanupError !== undefined) {
     throw new AggregateError(
