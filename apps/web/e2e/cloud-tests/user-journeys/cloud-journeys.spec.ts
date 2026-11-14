@@ -17,6 +17,7 @@ import { expectSignedIn } from "../../helpers/sign-in";
 import {
   observeProtectedContent,
   protectedContentObservation,
+  resetProtectedContentObservation,
 } from "../../helpers/protected-content-observer";
 
 function required(name: string): string {
@@ -145,11 +146,19 @@ test("[CLOUD-9] real Cognito logout denies same-document and fresh-document deep
     await expectDenied(page);
 
     // Same document: exercise the SPA guard without constructing a synthetic new login.
+    // Reset after the legitimate authenticated page and completed logout, so any
+    // protected content observed during the next SPA transition is a real failure.
+    await resetProtectedContentObservation(page);
     await page.evaluate(() => {
       window.history.pushState({}, "", "/training/vscode-basics.guided");
       window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
     });
     await expectDenied(page);
+    const sameDocumentObserved = await protectedContentObservation(page);
+    expect(
+      sameDocumentObserved.findings,
+      "no protected content may flash during same-document signed-out navigation",
+    ).toEqual([]);
 
     // New document in the signed-out Cognito context: the local auto-auth fixture is not used.
     await page.goto("/training/vscode-basics.guided");
