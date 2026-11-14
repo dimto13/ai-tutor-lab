@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Response } from "@playwright/test";
 import { expectSignedIn } from "../helpers/sign-in";
 import { artifactVerificationAction } from "../helpers/artifact-verification";
 import {
@@ -98,25 +98,72 @@ async function completeGuidedTraining(page: Page): Promise<number> {
 async function finishGuidedSteps(page: Page): Promise<number> {
   const currentStep = page.locator("#guided-current-step-title");
   const initialStepTitle = ((await currentStep.textContent()) ?? "").trim();
-  for (let remaining = guidedSteps.length; remaining > 0; remaining -= 1) {
-    const title = ((await currentStep.textContent()) ?? "").trim();
-    const step = guidedSteps.find((candidate) => title.endsWith(candidate.title));
-    expect(step, `unexpected guided step "${title}"`).toBeTruthy();
-    if (step === guidedSteps[guidedSteps.length - 1]) {
-      // A restored Guided session can reach step 4 while the artifact runtime no longer
-      // contains the applied revision. Verify that contract before mutating the artifact:
-      // clicking "Geprüft" without the revision cannot satisfy this step's validator.
-      await expect(
-        page.locator('button[data-highlight="artifact.preview.applyRevision"]'),
-        `Guided session/runtime revision mismatch: expected applied revision before verification (test entered at "${initialStepTitle}")`,
-      ).toHaveAttribute("data-revision-applied", "true");
+  const saveResponses: string[] = [];
+  let currentStepNumber = 0;
+  // Capture only operation type and HTTP status; never persist GraphQL bodies, credentials or
+  // profile data in cloud acceptance errors. HTTP 200 is NOT a GraphQL success assertion.
+  const observeSaveResponse = (response: Response): void => {
+    const request = response.request();
+    if (request.method() !== "POST") return;
+    const payload = request.postData() ?? "";
+    const operation = payload.includes("saveRuntimeSnapshot")
+      ? "runtime"
+      : payload.includes("saveTrainingState")
+        ? "session"
+        : null;
+    if (operation) {
+      saveResponses.push(`step${currentStepNumber}/${operation}:${response.status()}`);
     }
-    await step!.action(page).click();
-    if (step === guidedSteps[guidedSteps.length - 1]) break;
-    const next = guidedSteps[guidedSteps.indexOf(step!) + 1]!;
-    await expect(currentStep).toContainText(next.title);
+  };
+  page.on("response", observeSaveResponse);
+  try {
+    for (let remaining = guidedSteps.length; remaining > 0; remaining -= 1) {
+      const title = ((await currentStep.textContent()) ?? "").trim();
+      const step = guidedSteps.find((candidate) => title.endsWith(candidate.title));
+      expect(step, `unexpected guided step "${title}"`).toBeTruthy();
+      currentStepNumber = guidedSteps.indexOf(step!) + 1;
+      if (step === guidedSteps[guidedSteps.length - 1]) {
+        // A restored Guided session can reach step 4 while the artifact runtime no longer
+        // contains the applied revision. Verify that contract before mutating the artifact:
+        // clicking "Geprüft" without the revision cannot satisfy this step's validator.
+        await expect(
+          page.locator('button[data-highlight="artifact.preview.applyRevision"]'),
+          `Guided session/runtime revision mismatch: expected applied revision before verification (test entered at "${initialStepTitle}")`,
+        ).toHaveAttribute("data-revision-applied", "true");
+      }
+      await step!.action(page).click();
+      if (step === guidedSteps[guidedSteps.length - 1]) break;
+      const next = guidedSteps[guidedSteps.indexOf(step!) + 1]!;
+      await expect(currentStep).toContainText(next.title);
+    }
+    try {
+      await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
+    } catch (cause) {
+      // Use known scenario titles and booleans only; raw UI/response content may contain PII.
+      const finalTitle = ((await currentStep.textContent().catch(() => null)) ?? "").trim();
+      const finalStep = guidedSteps.findIndex((step) => finalTitle.endsWith(step.title)) + 1;
+      const applied =
+        (await page
+          .locator('button[data-highlight="artifact.preview.applyRevision"]')
+          .getAttribute("data-revision-applied")
+          .catch(() => null)) === "true";
+      const verified =
+        (await page
+          .getByRole("button", { name: "Geprüft", exact: true })
+          .count()
+          .catch(() => 0)) > 0;
+      const saveFailureFlag =
+        (await page.locator('[data-completion-save-failure="true"]').count().catch(() => 0)) > 0;
+      // Limit output to a small scalar summary, with no payloads, headers or account data.
+      const writes = saveResponses.slice(-12).join(",") || "none";
+      throw new Error(
+        `Guided completion missing: step=${finalStep || "unknown"}, revisionApplied=${applied}, artifactVerified=${verified}, completionSaveFailure=${saveFailureFlag}, writeHttpStatusesOnly=${writes}`,
+        { cause },
+      );
+    }
+  } finally {
+    page.off("response", observeSaveResponse);
   }
-  await expect(page.getByRole("heading", { name: "Training abgeschlossen" })).toBeVisible();
   await expect(page.locator('[data-completion-save-failure="true"]')).toHaveCount(0);
   return serverConfirmedScore(page);
 }
