@@ -155,6 +155,9 @@ test("[CLOUD-9] real Cognito logout denies same-document and fresh-document deep
     });
     await expectDenied(page);
     const sameDocumentObserved = await protectedContentObservation(page);
+    // A zero-count observer would make the no-flash assertion vacuously green.
+    // The denied SPA transition must actually have been observed (#563).
+    expect(sameDocumentObserved.inspectedMutations).toBeGreaterThan(0);
     expect(
       sameDocumentObserved.findings,
       "no protected content may flash during same-document signed-out navigation",
