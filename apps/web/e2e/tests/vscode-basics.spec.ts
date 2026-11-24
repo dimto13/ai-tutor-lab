@@ -97,6 +97,101 @@ test("Explore: Oberfläche inspizieren erhöht den Fortschritt und erklärt das 
   ).toBeVisible();
 });
 
+test("Explore: Search finds workspace file contents and opens matching files", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  await openFileMenu(page);
+  await page.getByRole("menuitem", { name: /Open Folder\.\.\./ }).click();
+  await page.getByRole("button", { name: "Neue Datei", exact: true }).click();
+  await page.getByPlaceholder("dateiname.ext").fill("search-target.txt");
+  await page.getByPlaceholder("dateiname.ext").press("Enter");
+  await page.getByRole("textbox", { name: "Editor-Inhalt" }).fill("Unique search phrase");
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+
+  // Selecting the already-open Search view should restore keyboard focus too.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(search).toBeFocused();
+
+  await search.fill("UNIQUE search PHRASE");
+  const results = page.getByRole("region", { name: "Search results" });
+  await expect(results.getByRole("button", { name: "search-target.txt" })).toBeVisible();
+
+  await search.fill("not-present-anywhere");
+  await expect(results.getByText("No results found.")).toBeVisible();
+
+  await search.fill("SEARCH-TARGET");
+  await results.getByRole("button", { name: "search-target.txt" }).click();
+  await expect(page.getByRole("textbox", { name: "Editor-Inhalt" })).toHaveValue(
+    "Unique search phrase",
+  );
+});
+
+test("Explore: Search distinguishes no workspace from missing results", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  await search.fill("README");
+  await expect(page.getByText("Open a folder or workspace to search files.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Search results" })).toHaveCount(0);
+
+  await openFileMenu(page);
+  await page.getByRole("menuitem", { name: /Open Folder/ }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(search).toHaveValue("README");
+  await expect(
+    page.getByRole("region", { name: "Search results" }).getByRole("button", { name: "README.md" }),
+  ).toBeVisible();
+});
+
+test("Explore: Find in Files shortcut opens Search only inside the simulator", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  const explorer = page.getByRole("button", { name: "Explorer", exact: true });
+  const search = page.getByRole("searchbox", { name: "Search files" });
+
+  await explorer.focus();
+  await page.keyboard.press("Control+Shift+F");
+  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+
+  await explorer.click();
+  await expect(search).not.toBeVisible();
+  await page.getByPlaceholder("Frage an den Tutor…").focus();
+  await page.keyboard.press("Control+Shift+F");
+  await expect(search).not.toBeVisible();
+});
+
+test("Explore: Edit menu Find in Files opens Search and focuses its input", async ({ page }) => {
+  await page.goto("/training/vscode-basics.explore");
+  await waitForTrainingReady(page);
+
+  const explorer = page.getByRole("button", { name: "Explorer", exact: true });
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  const editMenu = page.getByRole("menu", { name: "Edit menu" });
+
+  await explorer.click();
+  await page.locator('[data-highlight="vscode.menu.edit"]').click();
+  await expect(editMenu).toBeVisible();
+  await editMenu.getByRole("menuitem", { name: /Find in Files/ }).click();
+
+  await expect(editMenu).not.toBeVisible();
+  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
+
+  // Re-running the menu action while Search is already open restores focus.
+  await page.locator('[data-highlight="vscode.menu.edit"]').click();
+  await editMenu.getByRole("menuitem", { name: /Find in Files/ }).click();
+  await expect(search).toBeFocused();
+});
+
 test("Explore: alle Hauptmenüs öffnen vollständig und werden als Lernoberflächen erkannt", async ({
   page,
 }) => {

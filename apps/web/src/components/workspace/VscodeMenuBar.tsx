@@ -93,7 +93,7 @@ const MENU_DEFINITIONS: readonly MenuDefinition[] = [
       { label: "Paste", shortcut: "Ctrl+V" },
       { label: "Find", shortcut: "Ctrl+F", separatorBefore: true },
       { label: "Replace", shortcut: "Ctrl+H" },
-      { label: "Find in Files", shortcut: "Ctrl+Shift+F" },
+      { label: "Find in Files", shortcut: "Ctrl+Shift+F", action: "view-search" },
       { label: "Replace in Files", shortcut: "Ctrl+Shift+H" },
       { label: "Toggle Line Comment", shortcut: "Ctrl+/", separatorBefore: true },
       { label: "Toggle Block Comment" },
