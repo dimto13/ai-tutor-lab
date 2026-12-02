@@ -73,15 +73,18 @@ function safeSignInError(error: unknown): Error {
 const AUTH_ACTION_ERROR_MESSAGES = {
   signUp: {
     generic: "Registrierung fehlgeschlagen. Bitte überprüfe deine Angaben und versuche es erneut.",
-    temporary: "Die Registrierung ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
+    temporary:
+      "Die Registrierung ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
   },
   confirmSignUp: {
     generic: "E-Mail-Bestätigung fehlgeschlagen. Bitte überprüfe den Code und versuche es erneut.",
-    temporary: "Die E-Mail-Bestätigung ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
+    temporary:
+      "Die E-Mail-Bestätigung ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
   },
   resendSignUpCode: {
     generic: "Bestätigungscode konnte nicht gesendet werden. Bitte versuche es erneut.",
-    temporary: "Der Bestätigungscode konnte vorübergehend nicht gesendet werden. Bitte versuche es später erneut.",
+    temporary:
+      "Der Bestätigungscode konnte vorübergehend nicht gesendet werden. Bitte versuche es später erneut.",
   },
 } as const;
 
