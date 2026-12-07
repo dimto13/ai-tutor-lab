@@ -51,11 +51,13 @@ jobs:
       id-token: write
     steps:
       - name: Öffentliche Abnahme-URL prüfen
+        id: config
         env:
           BASE_URL: ${{ vars.AMPLIFY_BASE_URL }}
         run: |
           set -euo pipefail
-          if [[ ! "${BASE_URL}" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/?$ ]]; then
+          dns_label='[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+          if [[ ! "${BASE_URL}" =~ ^https://(${dns_label}\.)+${dns_label}/?$ ]]; then
             echo "::error::AMPLIFY_BASE_URL muss die öffentliche HTTPS-Origin des deploy-Branches sein (siehe docs/23-cloud-abnahme-kanal.md)."
             exit 1
           fi
@@ -132,6 +134,7 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: AWS-Anmeldung per OIDC
+        id: aws_auth
         uses: aws-actions/configure-aws-credentials@v6.2.3
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
@@ -298,7 +301,7 @@ jobs:
         # Breiter Inventarblick fuer #44/#45. Der folgende Bindungs-Schritt beweist anschliessend,
         # welche dieser Ressourcen die live ausgelieferte Anwendung tatsaechlich referenziert.
         # Es werden keine Nutzerdaten und keine Tabelleninhalte gelesen.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.aws_auth.outcome == 'success' }}
         run: |
           set -euo pipefail
           echo "== Cognito User Pools =="
@@ -308,11 +311,11 @@ jobs:
           aws appsync list-graphql-apis \
             --query 'graphqlApis[].{name:name,apiId:apiId,auth:authenticationType}' --output table
 
-      - name: Reale Anwendung und Live-Backend-Zuordnung pruefen
+      - name: Live-Backend-Zuordnung pruefen
         # amplify_outputs.json ist bei einer Web-App oeffentliche Client-Konfiguration. Wir geben
         # die Datei trotzdem nicht komplett aus, sondern verwenden nur die IDs/URLs, um exakt den
         # von der live ausgelieferten Anwendung verwendeten Cognito-/AppSync-Stack nachzuweisen.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.aws_auth.outcome == 'success' }}
         env:
           BASE_URL: ${{ vars.AMPLIFY_BASE_URL }}
         run: |
@@ -321,22 +324,17 @@ jobs:
           outputs=$(mktemp)
           trap 'rm -f "${outputs}"' EXIT
 
-          for endpoint in / /amplify_outputs.json; do
-            target=/dev/null
-            if [ "${endpoint}" = /amplify_outputs.json ]; then
-              target="${outputs}"
-            fi
-            if ! code=$(curl -sS --connect-timeout 5 --max-time 15 -o "${target}" -w '%{http_code}' "${base}${endpoint}"); then
-              echo "::error::GET ${base}${endpoint} ist fehlgeschlagen. AMPLIFY_BASE_URL und Erreichbarkeit prüfen."
-              exit 1
-            fi
-            echo "GET ${base}${endpoint} -> ${code}"
-            printf -- '- GET `%s%s` → HTTP %s\n' "${base}" "${endpoint}" "${code}" >> "${GITHUB_STEP_SUMMARY}"
-            if [ "${code}" != 200 ]; then
-              echo "::error::GET ${base}${endpoint} meldet HTTP ${code}. AMPLIFY_BASE_URL muss auf die öffentliche Domain des deploy-Branches zeigen."
-              exit 1
-            fi
-          done
+          url="${base}/amplify_outputs.json"
+          if ! code=$(curl -sS --max-time 30 -o "${outputs}" -w '%{http_code}' "${url}"); then
+            echo "::error::GET ${url} ist fehlgeschlagen. AMPLIFY_BASE_URL und Erreichbarkeit prüfen."
+            exit 1
+          fi
+          echo "GET ${url} -> ${code}"
+          printf '### Öffentliche Client-Konfiguration\n\n- GET `%s` → HTTP %s\n' "${url}" "${code}" >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${code}" != 200 ]; then
+            echo "::error::GET ${url} meldet HTTP ${code}. AMPLIFY_BASE_URL und die Client-Konfiguration des deploy-Branches prüfen."
+            exit 1
+          fi
 
           version=$(jq -er '.version | select(type == "string" and length > 0)' "${outputs}")
           user_pool_id=$(jq -er '.auth.user_pool_id | select(type == "string" and length > 0)' "${outputs}")
@@ -414,7 +412,7 @@ jobs:
       - name: SSR-Laufzeitlogs pruefen
         # Ein gruener Amplify-Build ist kein Nachweis fuer eine laufende SSR-Umgebung; genau diese
         # Luecke hatte den HTTP-500-Fall auf deploy verursacht (docs/19, Abschnitt 2).
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.aws_auth.outcome == 'success' }}
         env:
           LOG_WINDOW: ${{ inputs.log_window || '1h' }}
         run: |
@@ -442,8 +440,27 @@ jobs:
           echo "== Letzte Ereignisse in ${group} (${LOG_WINDOW}) =="
           aws logs tail "${group}" --since "${LOG_WINDOW}" --format short | tail -n 100
 
+      - name: Reale Anwendung aufrufen
+        # Der HTTP-Smoke bleibt auch bei fehlgeschlagener AWS- oder Backend-Diagnose aussagekräftig.
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
+        env:
+          BASE_URL: ${{ vars.AMPLIFY_BASE_URL }}
+        run: |
+          set -euo pipefail
+          url="${BASE_URL%/}/"
+          if ! code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "${url}"); then
+            echo "::error::GET ${url} ist fehlgeschlagen. AMPLIFY_BASE_URL und Erreichbarkeit prüfen."
+            exit 1
+          fi
+          echo "GET ${url} -> ${code}"
+          printf '### Öffentliche HTTP-Prüfung\n\n- GET `%s` → HTTP %s\n' "${url}" "${code}" >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${code}" != 200 ]; then
+            echo "::error::GET ${url} meldet HTTP ${code}. AMPLIFY_BASE_URL muss auf die öffentliche Domain des deploy-Branches zeigen."
+            exit 1
+          fi
+
       - name: Deploy-Evidence fuer Cloud User Acceptance bereitstellen
-        if: ${{ success() && github.event_name != 'schedule' }}
+        if: ${{ success() && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') }}
         uses: actions/upload-artifact@v7
         with:
           name: cloud-acceptance-evidence
