@@ -265,17 +265,25 @@ test(`${SCENARIO_ID} opens without HTTP 400 and its completion loads the compete
   // A restored completion has already read the profile while the training opened.
   requests.setPhase("completion");
   await reachCompletion(page);
-  await expect(page.getByText("Kompetenzprofil wird aktualisiert …")).toHaveCount(0);
+  const completionPhases = ["training-open", "completion"];
+  await expect
+    .poll(async () => profileReads(await requests.settled(), completionPhases).length, {
+      message: `the completion must request ${PROFILE_OPERATION}`,
+    })
+    .toBeGreaterThan(0);
 
   const profileError = page.getByText("Das aktuelle Kompetenzprofil konnte nicht geladen werden");
-  if (await profileError.isVisible()) {
-    // Record what the existing retry does before failing, so a red run shows both reads.
+  if (profileReads(await requests.settled(), completionPhases).some(isFailedOperation)) {
+    // A failed read must show the existing error feedback, and its retry must read again. Both
+    // are recorded before the test fails, so a red run shows every read.
+    await expect(profileError, report(await requests.settled())).toBeVisible({ timeout: 30_000 });
     requests.setPhase("completion-retry");
     await clickButton(page, "Kompetenzprofil erneut prüfen");
     await expect
       .poll(async () => profileReads(await requests.settled(), ["completion-retry"]).length)
       .toBeGreaterThan(0);
   }
-  await expectProfileReadsSucceeded(requests, ["training-open", "completion", "completion-retry"]);
+  await expectProfileReadsSucceeded(requests, [...completionPhases, "completion-retry"]);
+  await expect(page.getByText("Kompetenzprofil wird aktualisiert …")).toHaveCount(0);
   await expect(profileError).toHaveCount(0);
 });
