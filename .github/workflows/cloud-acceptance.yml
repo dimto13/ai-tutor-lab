@@ -16,20 +16,19 @@ on:
         required: false
         default: "1h"
       expected_deploy_sha:
-        description: "Optionaler exakter deploy-SHA; wird vom Release-Trigger gesetzt"
+        description: "Optionaler exakter deploy-SHA für die manuelle Abnahme"
         required: false
         default: ""
   schedule:
-    # Taegliches Drift-Monitoring. Release-Abnahmen werden zusaetzlich nach jedem deploy-Push
-    # ueber den unprivilegierten Release-Trigger gestartet.
-    - cron: "23 2 * * *"
+    # Wöchentliche AWS-/HTTP-Prüfung. Releases lösen weiterhin ihre eigene Abnahme aus.
+    - cron: "23 2 * * 1"
   workflow_run:
     workflows: ["Cloud Release Acceptance Trigger"]
     types: [completed]
     branches: [deploy]
 
 concurrency:
-  group: cloud-acceptance
+  group: cloud-acceptance-${{ github.event_name == 'schedule' && 'drift' || 'release' }}
   cancel-in-progress: false
 
 permissions:
@@ -51,6 +50,16 @@ jobs:
       # entscheidet allein die Trust-Policy der Rolle.
       id-token: write
     steps:
+      - name: Öffentliche Abnahme-URL prüfen
+        env:
+          BASE_URL: ${{ vars.AMPLIFY_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${BASE_URL}" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/?$ ]]; then
+            echo "::error::AMPLIFY_BASE_URL muss die öffentliche HTTPS-Origin des deploy-Branches sein (siehe docs/23-cloud-abnahme-kanal.md)."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -299,7 +308,7 @@ jobs:
           aws appsync list-graphql-apis \
             --query 'graphqlApis[].{name:name,apiId:apiId,auth:authenticationType}' --output table
 
-      - name: Live-Backend-Zuordnung pruefen
+      - name: Reale Anwendung und Live-Backend-Zuordnung pruefen
         # amplify_outputs.json ist bei einer Web-App oeffentliche Client-Konfiguration. Wir geben
         # die Datei trotzdem nicht komplett aus, sondern verwenden nur die IDs/URLs, um exakt den
         # von der live ausgelieferten Anwendung verwendeten Cognito-/AppSync-Stack nachzuweisen.
@@ -312,7 +321,22 @@ jobs:
           outputs=$(mktemp)
           trap 'rm -f "${outputs}"' EXIT
 
-          curl -fsS --max-time 30 "${base}/amplify_outputs.json" -o "${outputs}"
+          for endpoint in / /amplify_outputs.json; do
+            target=/dev/null
+            if [ "${endpoint}" = /amplify_outputs.json ]; then
+              target="${outputs}"
+            fi
+            if ! code=$(curl -sS --connect-timeout 5 --max-time 15 -o "${target}" -w '%{http_code}' "${base}${endpoint}"); then
+              echo "::error::GET ${base}${endpoint} ist fehlgeschlagen. AMPLIFY_BASE_URL und Erreichbarkeit prüfen."
+              exit 1
+            fi
+            echo "GET ${base}${endpoint} -> ${code}"
+            printf -- '- GET `%s%s` → HTTP %s\n' "${base}" "${endpoint}" "${code}" >> "${GITHUB_STEP_SUMMARY}"
+            if [ "${code}" != 200 ]; then
+              echo "::error::GET ${base}${endpoint} meldet HTTP ${code}. AMPLIFY_BASE_URL muss auf die öffentliche Domain des deploy-Branches zeigen."
+              exit 1
+            fi
+          done
 
           version=$(jq -er '.version | select(type == "string" and length > 0)' "${outputs}")
           user_pool_id=$(jq -er '.auth.user_pool_id | select(type == "string" and length > 0)' "${outputs}")
@@ -354,11 +378,14 @@ jobs:
           # result_key graphqlApis) und fuehrt die Seiten zusammen. Ein --max-items wuerde dieses
           # Ergebnis clientseitig abschneiden und genau die Luecke aufreissen, die es zu vermeiden
           # gilt -- deshalb bewusst ohne Begrenzung.
-          api_match=$(aws appsync list-graphql-apis --output json |
-            jq -er --arg url "${data_url}" '
+          if ! api_inventory=$(aws appsync list-graphql-apis --output json); then
+            echo "::error::AppSync-APIs konnten mit der Cloud-Acceptance-Rolle nicht gelesen werden."
+            exit 1
+          fi
+          api_match=$(jq -er --arg url "${data_url}" '
               [.graphqlApis[] | select((.uris.GRAPHQL // "" | rtrimstr("/")) == ($url | rtrimstr("/")))]
               | if length == 1 then .[0] else empty end
-            ') || {
+            ' <<< "${api_inventory}") || {
             echo "::error::Keine eindeutige AppSync-API zum Endpunkt der Live-Outputs gefunden: ${data_url}"
             exit 1
           }
@@ -415,29 +442,8 @@ jobs:
           echo "== Letzte Ereignisse in ${group} (${LOG_WINDOW}) =="
           aws logs tail "${group}" --since "${LOG_WINDOW}" --format short | tail -n 100
 
-      - name: Reale Anwendung aufrufen
-        # Der einzige Schritt, der die Anwendung so sieht wie ein Nutzer. Er braucht kein AWS und
-        # laeuft deshalb auch dann, wenn eine der Diagnosen zuvor fehlgeschlagen ist.
-        if: ${{ !cancelled() }}
-        env:
-          BASE_URL: ${{ vars.AMPLIFY_BASE_URL }}
-        run: |
-          set -euo pipefail
-          # Ein abschliessender Schraegstrich in der Variable ergaebe sonst eine doppelte Trennung.
-          base="${BASE_URL%/}"
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "${base}/")
-          echo "GET ${base}/ -> ${code}"
-          {
-            echo "### Reale Anwendung"
-            echo ""
-            echo "\`GET ${base}/\` -> ${code}"
-          } >> "${GITHUB_STEP_SUMMARY}"
-          if [ "${code}" != "200" ]; then
-            echo "::error::Die deployte Anwendung antwortet mit HTTP ${code} statt 200."
-            exit 1
-          fi
-
       - name: Deploy-Evidence fuer Cloud User Acceptance bereitstellen
+        if: ${{ success() && github.event_name != 'schedule' }}
         uses: actions/upload-artifact@v7
         with:
           name: cloud-acceptance-evidence

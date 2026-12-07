@@ -22,10 +22,6 @@ on:
     types: [completed]
     branches: [main]
 
-concurrency:
-  group: cloud-user-acceptance
-  cancel-in-progress: false
-
 permissions:
   actions: read
   contents: read
@@ -33,7 +29,15 @@ permissions:
 jobs:
   authenticated-user-e2e:
     name: Cognito + AppSync + Web UI
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # Nur eine Release-Abnahme oder ein bewusst gestarteter Lauf belegt einen Browser-Runner.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           (github.event.workflow_run.event == 'workflow_run' ||
+            github.event.workflow_run.event == 'workflow_dispatch')) }}
+    concurrency:
+      group: cloud-user-acceptance
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: cloud-acceptance
     timeout-minutes: 20
