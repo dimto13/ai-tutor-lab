@@ -41,6 +41,19 @@ function messageClass(message: unknown): string {
   return "UnclassifiedError";
 }
 
+// AppSync reports a failing APPSYNC_JS resolver as errorType "Code"; without its message a red run
+// cannot say which construct failed. The runtime message describes code, but it is still redacted
+// and capped so that no value read by the resolver can reach the log.
+function codeErrorMessage(message: unknown): string {
+  if (typeof message !== "string") return "no message";
+  return message
+    .replace(/[^\s@]+@[^\s@]+/g, "<redacted>")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<redacted>")
+    .replace(/[A-Za-z0-9+/=_-]{20,}/g, "<redacted>")
+    .replace(/\d{6,}/g, "<redacted>")
+    .slice(0, 200);
+}
+
 function endpointClass(url: URL, appOrigin: string): EndpointClass {
   if (url.origin === appOrigin) return "app";
   if (/\.appsync-api\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname)) return "appsync";
@@ -75,6 +88,14 @@ async function graphQlErrorTypes(response: Response): Promise<string[]> {
   return errors.map((error: unknown) => {
     if (typeof error !== "object" || error === null) return "UnknownError";
     const errorType = Reflect.get(error, "errorType");
+    if (errorType === "Code") {
+      const errorInfo = Reflect.get(error, "errorInfo");
+      const detail =
+        errorInfo === undefined || errorInfo === null
+          ? ""
+          : ` (${codeErrorMessage(JSON.stringify(errorInfo))})`;
+      return `Code: ${codeErrorMessage(Reflect.get(error, "message"))}${detail}`;
+    }
     return typeof errorType === "string" && errorType.length > 0
       ? errorType
       : messageClass(Reflect.get(error, "message"));
@@ -175,8 +196,17 @@ export function isFailedOperation(entry: RequestEvidence): boolean {
 
 export function formatEvidence(evidence: readonly RequestEvidence[]): string {
   const failures = evidence.filter(isFailedOperation);
-  if (failures.length === 0) return "Request evidence: no failed requests.";
+  const succeeded = [
+    ...new Set(
+      evidence
+        .filter((entry) => entry.endpoint === "appsync" && !isFailedOperation(entry))
+        .map((entry) => entry.operation),
+    ),
+  ];
+  const succeededLine = `Successful AppSync operations: ${succeeded.join(", ") || "-"}`;
+  if (failures.length === 0) return `Request evidence: no failed requests. ${succeededLine}`;
   return [
+    succeededLine,
     "Request evidence (phase | endpoint | operation | status | error types):",
     ...failures.map(
       (entry) =>
