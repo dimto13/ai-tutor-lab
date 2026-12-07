@@ -38,13 +38,18 @@ GitHub-Token anzufordern. Ob daraus Zugriff wird, entscheidet allein AWS.
 
 ### Environment-Konfiguration
 
-| Name               | Art      | Wert                                                       |
-| ------------------ | -------- | ---------------------------------------------------------- |
-| `AWS_ROLE_ARN`     | Secret   | `arn:aws:iam::<AWS_ACCOUNT_ID>:role/AiTutorGitHubReadOnly` |
-| `AWS_REGION`       | Variable | Region der Amplify-App (`us-east-1`)                       |
-| `AMPLIFY_APP_ID`   | Variable | `dvycwqmhfzz12`                                            |
-| `AMPLIFY_BRANCH`   | Variable | `deploy`                                                   |
-| `AMPLIFY_BASE_URL` | Variable | `https://deploy.dvycwqmhfzz12.amplifyapp.com`              |
+| Name               | Art      | Wert                                                                            |
+| ------------------ | -------- | ------------------------------------------------------------------------------- |
+| `AWS_ROLE_ARN`     | Secret   | `arn:aws:iam::<AWS_ACCOUNT_ID>:role/AiTutorGitHubReadOnly`                      |
+| `AWS_REGION`       | Variable | Region der Amplify-App (`us-east-1`)                                            |
+| `AMPLIFY_APP_ID`   | Variable | `dvycwqmhfzz12`                                                                 |
+| `AMPLIFY_BRANCH`   | Variable | `deploy`                                                                        |
+| `AMPLIFY_BASE_URL` | Variable | Öffentliche HTTPS-Origin des `deploy`-Branches, derzeit `https://trainlabs.net` |
+
+Die Startseite und `/amplify_outputs.json` müssen an dieser Origin direkt HTTP 200 liefern.
+Beide Abnahmeworkflows verwenden dieselbe Variable. Bei einem Domainwechsel zuerst die aktive
+Zuordnung in Amplify und beide Antworten prüfen. Die Amplify-Standarddomain kann unabhängig
+von der öffentlichen Domain HTTP 403 liefern.
 
 Region, App-ID und Branch sind Konfiguration und werden als Variablen geführt. Die AWS-Kontonummer
 steht bewusst in keiner Repository-Datei, denn dieses Repository ist öffentlich — und damit sind es
@@ -149,10 +154,12 @@ Damit ist ein grüner UI-Lauf nicht auf "ungefähr dem aktuellen Deployment", so
 Release-Revision wie die AWS-Abnahme. Bewegt sich `deploy` während der Kette, ist die Abnahme
 ungültig und schlägt fail-closed fehl.
 
-Zusätzlich läuft `Cloud Acceptance` täglich zeitversetzt. Ein erfolgreicher täglicher Lauf löst
-ebenfalls `Cloud User Acceptance` aus und dient als Drift-Monitoring für die bereits deployte
-Umgebung. Der manuelle `Cloud User Acceptance`-Trigger bleibt für Diagnosezwecke erhalten, zählt
-aber ohne vorgelagerte exakte Cloud-Acceptance-Evidence nicht als Release-Freigabe.
+Montags um 02:23 UTC prüft `Cloud Acceptance` Amplify, die öffentliche Origin und die
+Backend-Zuordnung für den aktuellen `deploy`-Stand. Dieser geplante Lauf erzeugt kein
+Release-Artefakt und belegt keinen Browser-Runner. Release- und manuelle Abnahmen laufen
+in einer eigenen Ausführungsgruppe. Für eine bewusst gestartete vollständige Prüfung
+kann `Cloud Acceptance` auf `main` mit `expected_deploy_sha` aufgerufen werden. Der direkte
+manuelle `Cloud User Acceptance`-Trigger liefert UI-Diagnose ohne vorgelagerte AWS-Evidence.
 
 Die Environment-Beschränkung auf `main` bleibt unverändert. Der `deploy`-Push selbst übernimmt
 keine AWS-Rolle und besitzt kein `actions:write`; die OIDC-Trust-Grenze wird daher für diese
@@ -180,7 +187,8 @@ Die AWS-Kontonummer wird in den Logs maskiert, weil Workflow-Logs öffentlicher 
 | Anmeldung schlägt direkt nach der Ersteinrichtung fehl    | IAM ist eventual consistent. Nach einigen Sekunden erneut starten.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Environment-Secret AWS_ROLE_ARN fehlt`                   | Secret im Environment `cloud-acceptance` nachtragen.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `AccessDenied` bei einem Diagnosebefehl                   | Die Aktion fehlt in `read-only-policy.json`. Ergänzen, `npm run cloud:setup-oidc` erneut ausführen — und dabei lesend bleiben.                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Schritt „Reale Anwendung aufrufen“ meldet HTTP 500        | Der Build war erfolgreich, die SSR-Umgebung startet aber nicht. Der Schritt „SSR-Laufzeitlogs prüfen“ im selben Lauf zeigt die Ursache.                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Öffentliche HTTP-Prüfung meldet HTTP 403                  | `AMPLIFY_BASE_URL` im GitHub-Environment mit der öffentlichen Domain des `deploy`-Branches vergleichen. Sowohl `/` als auch `/amplify_outputs.json` direkt prüfen.                                                                                                                                                                                                                                                                                                                                                                                            |
+| Öffentliche HTTP-Prüfung meldet HTTP 500                  | Nach erfolgreichem Build den Schritt „SSR-Laufzeitlogs prüfen“ im selben Lauf zur Ursachenanalyse heranziehen.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Grenzen des Zugangs
 

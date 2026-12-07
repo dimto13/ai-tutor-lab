@@ -294,9 +294,10 @@ Die Release-Kette ist artefaktgebunden:
 5. Cloud User Acceptance prueft den realen authentifizierten Web-UI-/AppSync-Pfad auf genau diesem
    deploy-SHA und verifiziert vor und nach dem Lauf, dass `deploy` nicht bewegt wurde.
 
-Ein manueller Cloud-User-Acceptance-Lauf bleibt Diagnose und ersetzt die verkettete Release-Evidence
-nicht. Ein taeglicher Cloud-Acceptance-Lauf mit anschliessender UI-Abnahme dient zusaetzlich als
-Drift-Monitoring; er veraendert weder `deploy` noch AWS-Ressourcen.
+Ein direkt gestarteter manueller Cloud-User-Acceptance-Lauf dient der UI-Diagnose. Das wöchentliche
+Drift-Monitoring prüft mit `Cloud Acceptance` den aktuellen `deploy`-Stand lesend. Browser-E2E und
+Release-Evidence folgen auf eine erfolgreiche Cloud Acceptance nach `deploy`-Push oder einem bewusst
+manuell gestarteten Cloud-Acceptance-Lauf.
 
 ### Maschinenlesbare Main-Push-CI
 
