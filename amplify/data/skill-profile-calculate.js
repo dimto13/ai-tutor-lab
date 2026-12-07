@@ -35,8 +35,10 @@ const TECHNOLOGY_SCENARIOS = {
 
 function technologyByScenario() {
   const result = {};
-  for (const [technologyId, scenarioIds] of Object.entries(TECHNOLOGY_SCENARIOS)) {
-    for (const scenarioId of scenarioIds) result[scenarioId] = technologyId;
+  // No array destructuring: it is not part of the documented APPSYNC_JS runtime, and this
+  // pipeline failed with a runtime error while it was its only undocumented construct (#633).
+  for (const technologyId of Object.keys(TECHNOLOGY_SCENARIOS)) {
+    for (const scenarioId of TECHNOLOGY_SCENARIOS[technologyId]) result[scenarioId] = technologyId;
   }
   return result;
 }

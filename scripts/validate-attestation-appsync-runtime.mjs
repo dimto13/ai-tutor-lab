@@ -1,5 +1,6 @@
 import { ESLint } from "eslint";
 import { readdir, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -8,14 +9,24 @@ import ts from "typescript";
 // resolvers failed on global String(...) calls, which this check had only covered for the
 // attestation resolvers. Array.isArray and default parameter values are neither documented for
 // APPSYNC_JS nor used by any resolver that has been deployed, so they are rejected as well.
+// Array destructuring is not documented either. listMySkillProfiles failed in the cloud with a
+// runtime error ("Code") while a for-of head `const [key, value] of Object.entries(...)` was the
+// only undocumented construct of its pipeline (#633).
+// Object destructuring is not covered here; no failing resolver has shown it to be a defect.
+// Explicit file arguments check only those files; without arguments every resolver is checked.
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const resolverDirectory = `${repositoryRoot}amplify/data/`;
-const resolverFiles = (await readdir(resolverDirectory, { withFileTypes: true }))
-  .filter(
-    (entry) => entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js"),
-  )
-  .map((entry) => `${resolverDirectory}${entry.name}`)
-  .sort();
+const requestedFiles = process.argv.slice(2).map((file) => resolve(file));
+const resolverFiles =
+  requestedFiles.length > 0
+    ? requestedFiles
+    : (await readdir(resolverDirectory, { withFileTypes: true }))
+        .filter(
+          (entry) =>
+            entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js"),
+        )
+        .map((entry) => `${resolverDirectory}${entry.name}`)
+        .sort();
 
 const unsupportedGlobalConversions = new Set(["Number", "String"]);
 const diagnostics = [];
@@ -80,6 +91,13 @@ for (const filePath of resolverFiles) {
         node.expression,
         "appsync/no-array-is-array",
         "Array.isArray is not part of the documented APPSYNC_JS runtime.",
+      );
+    }
+    if (ts.isArrayBindingPattern(node)) {
+      report(
+        node,
+        "appsync/no-array-destructuring",
+        "Array destructuring is not part of the documented APPSYNC_JS runtime.",
       );
     }
     if (ts.isParameter(node) && node.initializer) {
