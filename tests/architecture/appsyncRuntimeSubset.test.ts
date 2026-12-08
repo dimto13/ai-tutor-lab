@@ -34,7 +34,12 @@ test("the APPSYNC_JS gate rejects array destructuring in resolvers", async () =>
         "  const result = {};",
         "  for (const [key, values] of Object.entries(TABLE)) result[key] = values;",
         "  const [first] = TABLE.a;",
-        "  return { payload: { result, first } };",
+        "  let assigned = '';",
+        "  [assigned] = TABLE.a;",
+        "  for ([assigned] of Object.values(TABLE)) result[assigned] = first;",
+        "  ({ a: [assigned] } = TABLE);",
+        "  const literal = [assigned];",
+        "  return { payload: { result, first, literal } };",
         "}",
         "export function response(ctx) {",
         "  return ctx.result;",
@@ -49,7 +54,7 @@ test("the APPSYNC_JS gate rejects array destructuring in resolvers", async () =>
       .filter((line) => line.includes("appsync/no-array-destructuring"));
     assert.deepEqual(
       findings.map((line) => line.match(/:(\d+):\d+ /)?.[1]),
-      ["4", "5"],
+      ["4", "5", "7", "8", "9"],
       run.stderr,
     );
   } finally {

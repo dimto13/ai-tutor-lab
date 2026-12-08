@@ -41,7 +41,7 @@ const util = {
 async function compileResolver(name: string): Promise<Resolver> {
   const source = await readFile(new URL(`../../amplify/data/${name}`, import.meta.url), "utf8");
   const executable =
-    source.replace(/^import[^\n]*\n/m, "").replace(/export function /g, "function ") +
+    source.replace(/^import[^\n]*\n/gm, "").replace(/export function /g, "function ") +
     "\nglobalThis.__resolver = { request, response };";
   const sandbox: Record<string, unknown> = { util };
   runInNewContext(executable, sandbox, { filename: name });

@@ -1,9 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { correctCopilotInlineSuggestion } from "../helpers/copilot-inline-suggestion";
 import { expectSignedIn } from "../helpers/sign-in";
 import {
   formatEvidence,
   isBadRequest,
   isFailedOperation,
+  isSuccessfulOperation,
   observeRequests,
   type RequestEvidence,
   type RequestObserver,
@@ -60,7 +62,7 @@ function profileReads(
     (entry) =>
       phases.includes(entry.phase) &&
       entry.endpoint === "appsync" &&
-      entry.operation === PROFILE_OPERATION,
+      entry.operations.includes(PROFILE_OPERATION),
   );
 }
 
@@ -71,20 +73,34 @@ function report(evidence: readonly RequestEvidence[]): string {
   return text;
 }
 
-async function expectProfileReadsSucceeded(
+async function waitForProfileRead(
   requests: RequestObserver,
   phases: readonly string[],
 ): Promise<RequestEvidence[]> {
-  await expect
-    .poll(async () => profileReads(await requests.settled(), phases).length, {
-      message: `${PROFILE_OPERATION} must be requested`,
-    })
-    .toBeGreaterThan(0);
-  const evidence = await requests.settled();
+  try {
+    await expect
+      .poll(
+        async () =>
+          profileReads(await requests.settled(), phases).some(
+            (entry) => isSuccessfulOperation(entry) || isFailedOperation(entry),
+          ),
+        { message: `${PROFILE_OPERATION} must succeed or return an observable failure` },
+      )
+      .toBe(true);
+  } catch (error) {
+    throw new Error(report(await requests.settled()), { cause: error });
+  }
+  return requests.settled();
+}
+
+async function expectProfileReadsSucceeded(
+  requests: RequestObserver,
+  phases: readonly string[],
+): Promise<void> {
+  const evidence = await waitForProfileRead(requests, phases);
   const text = report(evidence);
   expect(profileReads(evidence, phases).filter(isFailedOperation), text).toEqual([]);
   expect(evidence.filter(isBadRequest), text).toEqual([]);
-  return evidence;
 }
 
 function dashboardProfileStatus(page: Page): Locator {
@@ -198,16 +214,7 @@ const copilotGuidedSteps: readonly { title: string; perform(page: Page): Promise
     title: "Unpassenden Vorschlag im Editor erkennen und korrigieren",
     perform: async (page) => {
       await ensureCopilotChatOpen(page);
-      const suggestion = page.locator('[data-highlight="copilot.inline.suggestion"]');
-      const editor = page.getByRole("textbox", { name: "Editor-Inhalt" });
-      await expect(suggestion).toContainText("return a - b");
-      await editor.focus();
-      await editor.press("Escape");
-      await expect(suggestion).toHaveCount(0);
-      await sendPrompt(page, "Korrigiere den Vorschlag bitte auf Addition mit a + b.");
-      await expect(suggestion).toContainText("return a + b");
-      await editor.focus();
-      await editor.press("Tab");
+      await correctCopilotInlineSuggestion(page);
     },
   },
   {
@@ -266,22 +273,16 @@ test(`${SCENARIO_ID} opens without HTTP 400 and its completion loads the compete
   requests.setPhase("completion");
   await reachCompletion(page);
   const completionPhases = ["training-open", "completion"];
-  await expect
-    .poll(async () => profileReads(await requests.settled(), completionPhases).length, {
-      message: `the completion must request ${PROFILE_OPERATION}`,
-    })
-    .toBeGreaterThan(0);
+  const completionReads = await waitForProfileRead(requests, completionPhases);
 
   const profileError = page.getByText("Das aktuelle Kompetenzprofil konnte nicht geladen werden");
-  if (profileReads(await requests.settled(), completionPhases).some(isFailedOperation)) {
+  if (profileReads(completionReads, completionPhases).some(isFailedOperation)) {
     // A failed read must show the existing error feedback, and its retry must read again. Both
     // are recorded before the test fails, so a red run shows every read.
     await expect(profileError, report(await requests.settled())).toBeVisible({ timeout: 30_000 });
     requests.setPhase("completion-retry");
     await clickButton(page, "Kompetenzprofil erneut prüfen");
-    await expect
-      .poll(async () => profileReads(await requests.settled(), ["completion-retry"]).length)
-      .toBeGreaterThan(0);
+    await waitForProfileRead(requests, ["completion-retry"]);
   }
   await expectProfileReadsSucceeded(requests, [...completionPhases, "completion-retry"]);
   await expect(page.getByText("Kompetenzprofil wird aktualisiert …")).toHaveCount(0);

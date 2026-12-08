@@ -68,6 +68,26 @@ for (const filePath of resolverFiles) {
     });
   }
 
+  function reportArrayDestructuring(node) {
+    report(
+      node,
+      "appsync/no-array-destructuring",
+      "Array destructuring is not part of the documented APPSYNC_JS runtime.",
+    );
+  }
+
+  function checkAssignmentTarget(node) {
+    if (ts.isArrayLiteralExpression(node)) {
+      reportArrayDestructuring(node);
+    } else if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) {
+        if (ts.isPropertyAssignment(property)) checkAssignmentTarget(property.initializer);
+      }
+    } else if (ts.isParenthesizedExpression(node)) {
+      checkAssignmentTarget(node.expression);
+    }
+  }
+
   function visit(node) {
     if (
       ts.isCallExpression(node) &&
@@ -94,11 +114,13 @@ for (const filePath of resolverFiles) {
       );
     }
     if (ts.isArrayBindingPattern(node)) {
-      report(
-        node,
-        "appsync/no-array-destructuring",
-        "Array destructuring is not part of the documented APPSYNC_JS runtime.",
-      );
+      reportArrayDestructuring(node);
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      checkAssignmentTarget(node.left);
+    }
+    if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+      checkAssignmentTarget(node.initializer);
     }
     if (ts.isParameter(node) && node.initializer) {
       report(

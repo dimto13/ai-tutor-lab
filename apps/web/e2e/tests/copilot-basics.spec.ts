@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../fixtures/browser-error-guard";
+import { correctCopilotInlineSuggestion } from "../helpers/copilot-inline-suggestion";
 
 const legacyGuidedStepIds = [
   "open-copilot-chat",
@@ -169,17 +170,11 @@ test("Copilot Grundlagen ist von Schritt 1 bis 14 vollständig und plausibel dur
   await editor.press("Escape");
   await expect(suggestion).toHaveCount(0);
 
-  await prompt.fill("Korrigiere den Vorschlag bitte auf Addition mit a + b.");
-  await prompt.press("Enter");
+  // The cloud test can also enter this step after the wrong suggestion was already rejected.
+  await correctCopilotInlineSuggestion(page);
   await expect(
     page.getByText(/Für die geforderte Addition muss die Funktion a \+ b zurückgeben/),
   ).toBeVisible();
-  await expect(page.locator('[data-highlight="copilot.inline.suggestion"]')).toContainText(
-    "return a + b",
-  );
-  await editor.focus();
-  await editor.press("Tab");
-  await expect(editor).toHaveValue("def add(a, b):\n    return a + b\n");
 
   await expect(page.getByText("Schritt 13 – MCP als Erweiterungskonzept verstehen")).toBeVisible();
   await clickCurrentConceptButton(page);
