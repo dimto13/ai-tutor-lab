@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../fixtures/browser-error-guard";
+import { correctCopilotInlineSuggestion } from "../helpers/copilot-inline-suggestion";
 
 const legacyGuidedStepIds = [
   "open-copilot-chat",
@@ -169,17 +170,11 @@ test("Copilot Grundlagen ist von Schritt 1 bis 14 vollständig und plausibel dur
   await editor.press("Escape");
   await expect(suggestion).toHaveCount(0);
 
-  await prompt.fill("Korrigiere den Vorschlag bitte auf Addition mit a + b.");
-  await prompt.press("Enter");
+  // The cloud test can also enter this step after the wrong suggestion was already rejected.
+  await correctCopilotInlineSuggestion(page);
   await expect(
     page.getByText(/Für die geforderte Addition muss die Funktion a \+ b zurückgeben/),
   ).toBeVisible();
-  await expect(page.locator('[data-highlight="copilot.inline.suggestion"]')).toContainText(
-    "return a + b",
-  );
-  await editor.focus();
-  await editor.press("Tab");
-  await expect(editor).toHaveValue("def add(a, b):\n    return a + b\n");
 
   await expect(page.getByText("Schritt 13 – MCP als Erweiterungskonzept verstehen")).toBeVisible();
   await clickCurrentConceptButton(page);
@@ -261,4 +256,39 @@ test("Copilot Grundlagen verwendet Modelloptionen aus dem versionierten Produktp
     "Claude Sonnet 4.6",
     "Gemini 3.5 Flash",
   ]);
+});
+
+test("die Vorschlagskorrektur wartet auf einen verspäteten Subtraktionsvorschlag", async ({
+  page,
+}) => {
+  await page.setContent(
+    '<textarea aria-label="Editor-Inhalt"></textarea>' +
+      '<input aria-label="Copilot-Prompt">' +
+      '<pre data-highlight="copilot.inline.suggestion" hidden></pre>',
+  );
+  await page.evaluate(() => {
+    const editor = document.querySelector("textarea")!;
+    const prompt = document.querySelector("input")!;
+    const suggestion = document.querySelector("pre")!;
+    let rejected = false;
+
+    prompt.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        suggestion.textContent = rejected ? "return a + b" : "return a - b";
+        suggestion.hidden = false;
+      }
+    });
+    editor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        rejected = true;
+        suggestion.hidden = true;
+        suggestion.textContent = "";
+      }
+      if (event.key === "Tab" && rejected) {
+        event.preventDefault();
+        editor.value = "def add(a, b):\n    return a + b\n";
+      }
+    });
+  });
+  await correctCopilotInlineSuggestion(page);
 });

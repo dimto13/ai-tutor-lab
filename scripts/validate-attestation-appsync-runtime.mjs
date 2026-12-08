@@ -1,5 +1,6 @@
 import { ESLint } from "eslint";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -8,14 +9,31 @@ import ts from "typescript";
 // resolvers failed on global String(...) calls, which this check had only covered for the
 // attestation resolvers. Array.isArray and default parameter values are neither documented for
 // APPSYNC_JS nor used by any resolver that has been deployed, so they are rejected as well.
+// Array destructuring is not documented either. listMySkillProfiles failed in the cloud with a
+// runtime error ("Code") while a for-of head `const [key, value] of Object.entries(...)` was the
+// only undocumented construct of its pipeline (#633).
+// Object destructuring is not covered here; no failing resolver has shown it to be a defect.
+// Explicit file arguments check only those files; without arguments every resolver is checked.
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const resolverDirectory = `${repositoryRoot}amplify/data/`;
-const resolverFiles = (await readdir(resolverDirectory, { withFileTypes: true }))
-  .filter(
-    (entry) => entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js"),
-  )
-  .map((entry) => `${resolverDirectory}${entry.name}`)
-  .sort();
+const requestedFiles = process.argv.slice(2).map((file) => resolve(file));
+for (const file of requestedFiles) {
+  const metadata = await stat(file).catch(() => undefined);
+  if (!metadata?.isFile()) {
+    console.error(`Cannot read resolver file: ${file}`);
+    process.exit(1);
+  }
+}
+const resolverFiles =
+  requestedFiles.length > 0
+    ? requestedFiles
+    : (await readdir(resolverDirectory, { withFileTypes: true }))
+        .filter(
+          (entry) =>
+            entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js"),
+        )
+        .map((entry) => `${resolverDirectory}${entry.name}`)
+        .sort();
 
 const unsupportedGlobalConversions = new Set(["Number", "String"]);
 const diagnostics = [];
@@ -57,6 +75,26 @@ for (const filePath of resolverFiles) {
     });
   }
 
+  function reportArrayDestructuring(node) {
+    report(
+      node,
+      "appsync/no-array-destructuring",
+      "Array destructuring is not part of the documented APPSYNC_JS runtime.",
+    );
+  }
+
+  function checkAssignmentTarget(node) {
+    if (ts.isArrayLiteralExpression(node)) {
+      reportArrayDestructuring(node);
+    } else if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) {
+        if (ts.isPropertyAssignment(property)) checkAssignmentTarget(property.initializer);
+      }
+    } else if (ts.isParenthesizedExpression(node)) {
+      checkAssignmentTarget(node.expression);
+    }
+  }
+
   function visit(node) {
     if (
       ts.isCallExpression(node) &&
@@ -81,6 +119,15 @@ for (const filePath of resolverFiles) {
         "appsync/no-array-is-array",
         "Array.isArray is not part of the documented APPSYNC_JS runtime.",
       );
+    }
+    if (ts.isArrayBindingPattern(node)) {
+      reportArrayDestructuring(node);
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      checkAssignmentTarget(node.left);
+    }
+    if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+      checkAssignmentTarget(node.initializer);
     }
     if (ts.isParameter(node) && node.initializer) {
       report(
