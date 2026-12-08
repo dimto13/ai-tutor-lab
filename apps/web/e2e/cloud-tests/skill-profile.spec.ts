@@ -26,11 +26,12 @@ interface TestCredentials {
 }
 
 function requireEnvironmentValue(name: string): string {
-  const value = process.env[name];
+  const rawValue = process.env[name];
+  const value = name.endsWith("_PASSWORD") ? rawValue : rawValue?.trim();
   if (!value) {
     throw new Error(`${name} is required for authenticated cloud acceptance.`);
   }
-  return name.endsWith("_PASSWORD") ? value : value.trim();
+  return value;
 }
 
 function credentials(prefix: string): TestCredentials {
@@ -66,13 +67,6 @@ function profileReads(
   );
 }
 
-/** Published in the test output; the evidence holds no URLs, tokens, bodies or personal data. */
-function report(evidence: readonly RequestEvidence[]): string {
-  const text = formatEvidence(evidence);
-  console.log(`#633 ${text}`);
-  return text;
-}
-
 async function waitForProfileRead(
   requests: RequestObserver,
   phases: readonly string[],
@@ -88,7 +82,7 @@ async function waitForProfileRead(
       )
       .toBe(true);
   } catch (error) {
-    throw new Error(report(await requests.settled()), { cause: error });
+    throw new Error(formatEvidence(await requests.settled()), { cause: error });
   }
   return requests.settled();
 }
@@ -98,7 +92,7 @@ async function expectProfileReadsSucceeded(
   phases: readonly string[],
 ): Promise<void> {
   const evidence = await waitForProfileRead(requests, phases);
-  const text = report(evidence);
+  const text = formatEvidence(evidence);
   expect(profileReads(evidence, phases).filter(isFailedOperation), text).toEqual([]);
   expect(evidence.filter(isBadRequest), text).toEqual([]);
 }
@@ -126,6 +120,7 @@ test("dashboard loads the competency profile, also after reloading, without HTTP
   await expect(status).not.toHaveText("Kompetenzprofil wird geladen …");
   await expectProfileReadsSucceeded(requests, ["dashboard-reload"]);
   await expect(status).toHaveText("Serverseitig berechnet");
+  console.log("#633", formatEvidence(await requests.settled()));
 });
 
 async function clickButton(page: Page, name: string): Promise<void> {
@@ -267,7 +262,7 @@ test(`${SCENARIO_ID} opens without HTTP 400 and its completion loads the compete
   const completed = page.getByRole("heading", { name: "Training abgeschlossen" });
   await expect(completed.or(page.locator("#guided-current-step-title")).first()).toBeVisible();
   const opened = await requests.settled();
-  expect(opened.filter(isBadRequest), report(opened)).toEqual([]);
+  expect(opened.filter(isBadRequest), formatEvidence(opened)).toEqual([]);
 
   // A restored completion has already read the profile while the training opened.
   requests.setPhase("completion");
@@ -279,7 +274,9 @@ test(`${SCENARIO_ID} opens without HTTP 400 and its completion loads the compete
   if (profileReads(completionReads, completionPhases).some(isFailedOperation)) {
     // A failed read must show the existing error feedback, and its retry must read again. Both
     // are recorded before the test fails, so a red run shows every read.
-    await expect(profileError, report(await requests.settled())).toBeVisible({ timeout: 30_000 });
+    await expect(profileError, formatEvidence(await requests.settled())).toBeVisible({
+      timeout: 30_000,
+    });
     requests.setPhase("completion-retry");
     await clickButton(page, "Kompetenzprofil erneut prüfen");
     await waitForProfileRead(requests, ["completion-retry"]);
@@ -287,4 +284,5 @@ test(`${SCENARIO_ID} opens without HTTP 400 and its completion loads the compete
   await expectProfileReadsSucceeded(requests, [...completionPhases, "completion-retry"]);
   await expect(page.getByText("Kompetenzprofil wird aktualisiert …")).toHaveCount(0);
   await expect(profileError).toHaveCount(0);
+  console.log("#633", formatEvidence(await requests.settled()));
 });

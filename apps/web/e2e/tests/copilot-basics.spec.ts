@@ -257,3 +257,38 @@ test("Copilot Grundlagen verwendet Modelloptionen aus dem versionierten Produktp
     "Gemini 3.5 Flash",
   ]);
 });
+
+test("die Vorschlagskorrektur wartet auf einen verspäteten Subtraktionsvorschlag", async ({
+  page,
+}) => {
+  await page.setContent(
+    '<textarea aria-label="Editor-Inhalt"></textarea>' +
+      '<input aria-label="Copilot-Prompt">' +
+      '<pre data-highlight="copilot.inline.suggestion" hidden></pre>',
+  );
+  await page.evaluate(() => {
+    const editor = document.querySelector("textarea")!;
+    const prompt = document.querySelector("input")!;
+    const suggestion = document.querySelector("pre")!;
+    let rejected = false;
+
+    prompt.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        suggestion.textContent = rejected ? "return a + b" : "return a - b";
+        suggestion.hidden = false;
+      }
+    });
+    editor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        rejected = true;
+        suggestion.hidden = true;
+        suggestion.textContent = "";
+      }
+      if (event.key === "Tab" && rejected) {
+        event.preventDefault();
+        editor.value = "def add(a, b):\n    return a + b\n";
+      }
+    });
+  });
+  await correctCopilotInlineSuggestion(page);
+});

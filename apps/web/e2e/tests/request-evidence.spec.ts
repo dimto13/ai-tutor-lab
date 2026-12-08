@@ -168,3 +168,67 @@ test("losing a response body cannot prove a successful profile read or hide HTTP
   ]);
   expect(evidence.filter(isBadRequest)).toHaveLength(1);
 });
+
+test("AppSync classifies gateway errors and rejects HTTP 200 without GraphQL data", async ({
+  page,
+}) => {
+  const requests = observeRequests(page, APP);
+  await page.route(
+    APPSYNC,
+    (route) =>
+      route.fulfill({ headers: CORS, status: 403, json: { message: "private gateway detail" } }),
+    { times: 1 },
+  );
+  await postQuery(page, PROFILE_QUERY);
+  await page.route(APPSYNC, (route) =>
+    route.fulfill({ headers: CORS, json: { message: "not a GraphQL result" } }),
+  );
+  await postQuery(page, PROFILE_QUERY);
+
+  const evidence = await requests.settled();
+  expect(evidence.filter(isSuccessfulOperation)).toEqual([]);
+  expect(evidence.filter(isFailedOperation)).toMatchObject([
+    { status: 403, errorTypes: ["Http403"] },
+    { status: 200, errorTypes: ["InvalidGraphQlResponse"] },
+  ]);
+  expect(formatEvidence(evidence)).not.toContain("private gateway detail");
+});
+
+test("Cognito distinguishes an unavailable body from unreadable JSON", async ({ page }) => {
+  const cognito = "https://cognito-idp.eu-central-1.amazonaws.com/";
+  const requests = observeRequests(page, APP);
+
+  await page.route(cognito, (route) =>
+    route.fulfill({ headers: CORS, status: 400, body: "invalid" }),
+  );
+  async function sendCognitoRequest() {
+    const finished = page.waitForEvent("requestfinished", (request) => request.url() === cognito);
+    await page.evaluate(async (url) => {
+      const response = await fetch(url, { method: "POST" });
+      await response.text();
+    }, cognito);
+    await finished;
+  }
+  await sendCognitoRequest();
+  page.once("response", (response) => {
+    if (response.url() === cognito) {
+      // The protocol can no longer read the already received response body.
+      response.text = async () => {
+        throw new Error("Response body no longer available");
+      };
+    }
+  });
+  await sendCognitoRequest();
+
+  const evidence = await requests.settled();
+  expect(evidence.filter(isFailedOperation)).toMatchObject([
+    { endpoint: "cognito", status: 400, outcome: "response", errorTypes: ["UnreadableResponse"] },
+    {
+      endpoint: "cognito",
+      status: 400,
+      outcome: "body-unavailable",
+      errorTypes: ["BodyUnavailable"],
+    },
+  ]);
+  expect(evidence.filter(isBadRequest)).toHaveLength(2);
+});

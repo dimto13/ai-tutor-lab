@@ -67,3 +67,16 @@ test("every resolver in amplify/data passes the APPSYNC_JS gate", () => {
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /APPSYNC_JS validation passed for \d+ resolver\(s\)\./);
 });
+
+test("the APPSYNC_JS gate reports invalid CLI file arguments", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "appsync-runtime-"));
+  try {
+    for (const invalid of [directory, join(directory, "missing.js")]) {
+      const run = runValidator([invalid]);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.equal(run.stderr.trim(), "Cannot read resolver file: " + invalid);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

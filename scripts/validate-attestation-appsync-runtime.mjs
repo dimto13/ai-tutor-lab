@@ -1,5 +1,5 @@
 import { ESLint } from "eslint";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -17,6 +17,13 @@ import ts from "typescript";
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const resolverDirectory = `${repositoryRoot}amplify/data/`;
 const requestedFiles = process.argv.slice(2).map((file) => resolve(file));
+for (const file of requestedFiles) {
+  const metadata = await stat(file).catch(() => undefined);
+  if (!metadata?.isFile()) {
+    console.error(`Cannot read resolver file: ${file}`);
+    process.exit(1);
+  }
+}
 const resolverFiles =
   requestedFiles.length > 0
     ? requestedFiles

@@ -101,7 +101,10 @@ function graphQlOperations(request: Request): string[] {
   }
 }
 
-async function graphQlErrorTypes(response: Response): Promise<string[] | null> {
+async function responseErrorTypes(
+  response: Response,
+  classify: (body: unknown) => string[],
+): Promise<string[] | null> {
   let text: string;
   try {
     text = await response.text();
@@ -115,9 +118,20 @@ async function graphQlErrorTypes(response: Response): Promise<string[] | null> {
   } catch {
     return ["UnreadableResponse"];
   }
-  const errors =
-    typeof body === "object" && body !== null ? Reflect.get(body, "errors") : undefined;
-  if (!Array.isArray(errors)) return [];
+  return classify(body);
+}
+
+function graphQlErrorTypes(body: unknown, status: number): string[] {
+  const result = body as { errors?: unknown; data?: unknown } | null;
+  const errors = result?.errors;
+  if (!Array.isArray(errors) || errors.length === 0) {
+    if (status >= 400) return [`Http${status}`];
+    const data = result?.data;
+    const validData = typeof data === "object" && data !== null && !Array.isArray(data);
+    return validData && (errors === undefined || Array.isArray(errors))
+      ? []
+      : ["InvalidGraphQlResponse"];
+  }
   return errors.map((error: unknown) => {
     if (typeof error !== "object" || error === null) return "UnknownError";
     const errorType = Reflect.get(error, "errorType");
@@ -135,13 +149,9 @@ function cognitoOperation(request: Request): string {
   return target.split(".").pop() || "unknown";
 }
 
-async function cognitoErrorTypes(response: Response): Promise<string[]> {
-  try {
-    const body = (await response.json()) as { __type?: unknown };
-    return typeof body.__type === "string" ? [body.__type.split("#").pop()!] : [];
-  } catch {
-    return ["UnreadableResponse"];
-  }
+function cognitoErrorTypes(body: unknown): string[] {
+  const type = (body as { __type?: unknown } | null)?.__type;
+  return typeof type === "string" ? [type.split("#").pop()!] : [];
 }
 
 async function describeRequest(
@@ -180,9 +190,9 @@ async function describeRequest(
   if (!response) return null;
 
   const errorTypes = graphQl
-    ? await graphQlErrorTypes(response)
+    ? await responseErrorTypes(response, (body) => graphQlErrorTypes(body, response.status()))
     : endpoint === "cognito"
-      ? await cognitoErrorTypes(response)
+      ? await responseErrorTypes(response, cognitoErrorTypes)
       : [];
   return {
     phase,
