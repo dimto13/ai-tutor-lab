@@ -19,6 +19,11 @@ dist-ssr
 # Playwright local run artifacts
 apps/web/e2e/test-results
 apps/web/e2e/playwright-report
+apps/web/e2e/live/
+
+# Local Graphify knowledge-graph caches (worktree-isolated, never committed)
+.graphify-cache/
+graphify-out/
 
 # Wrangler / Cloudflare
 .wrangler/

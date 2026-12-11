@@ -1,0 +1,64 @@
+# Ausschlussregeln fuer den lokalen Graphify-Wissensgraphen (Code-only / AST).
+# Secrets, Umgebungskonfiguration, private Evidence, Builds, Caches und Lockfiles
+# werden konsequent aus dem lokalen Graph-Index ausgeschlossen.
+
+# VCS & lokale Tool-Caches
+.git/
+.graphify-cache/
+graphify-out/
+.npm/
+.claude/settings.local.json
+
+# Secrets, Credentials & lokale Runtime-Konfiguration
+.env
+.env.*
+*.env
+.dev.vars
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+**/.auth/
+apps/web/.runtime-env.json
+**/.runtime-env.json
+amplify_outputs*
+amplifyconfiguration*
+platform-monitoring.json
+secrets/
+
+# Dependencies & Lockfiles
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+
+# Builds & generierte Artefakte
+dist/
+dist-ssr/
+.output/
+.vinxi/
+.tanstack/
+.nitro/
+.amplify/
+.wrangler/
+apps/web/.amplify-hosting/
+amplify/data/*.generated.js
+apps/web/src/routeTree.gen.ts
+
+# Private Live-Evidence, Logs & Testartefakte
+apps/web/e2e/live/
+apps/web/e2e/test-results/
+apps/web/e2e/playwright-report/
+coverage/
+logs/
+*.log
+*.local
+
+# Editor & OS
+.vscode/
+.idea/
+.DS_Store
+*.sw?

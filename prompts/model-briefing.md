@@ -25,6 +25,11 @@ Stack: React, TypeScript, Tailwind, Monorepo, AWS Amplify Hosting. Sprache DE.
   [`docs/24-control-plane.md`](../docs/24-control-plane.md).
 - Entwicklung, Builds und Tests erfolgen auf dem lokalen Entwicklungsrechner und auf Basis eines
   explizit ausgecheckten Git-Branches.
+- Nach CONTROL- und Checkout-Discovery führen lokale Sessions mit Shell-Zugriff vor der Codeanalyse
+  im eigenen Worktree `npm run graphify:sync` aus (lokaler Code-only-Wissensgraph ohne LLM, siehe
+  [`docs/33-graphify-wissensgraph.md`](../docs/33-graphify-wissensgraph.md)); API-only Sessions
+  vermerken `LOCAL_REQUIRED`. Graph-Treffer dienen als Navigationshilfe und werden am echten Code
+  verifiziert.
 - Zusammenarbeit und Integration erfolgen über Git/GitHub mit Branches, Commits und Pull Requests.
 - Ziel für Hosting und Deployment ist **AWS Amplify**; weitere AWS-Dienste können später ergänzt werden.
 - **AWS ist die erste Infrastrukturimplementierung, nicht die Architektur der Anwendung.**
