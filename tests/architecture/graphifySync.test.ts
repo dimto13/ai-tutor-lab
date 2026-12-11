@@ -48,6 +48,7 @@ function createFakeGraphifyBinary(
     leakForbiddenPath?: string | null;
     writeCorruptGraph?: boolean;
     failExtract?: boolean;
+    mutateFileDuringExtract?: { path: string; content: string } | null;
   } = {},
 ) {
   const version = options.version ?? GRAPHIFY_PINNED_VERSION;
@@ -88,6 +89,10 @@ if (args[0] === "extract") {
   if (${JSON.stringify(Boolean(options.writeCorruptGraph))}) {
     writeFileSync(path.join(outDir, "graph.json"), "{ not valid json", "utf8");
     process.exit(0);
+  }
+  const mutation = ${JSON.stringify(options.mutateFileDuringExtract ?? null)};
+  if (mutation) {
+    writeFileSync(mutation.path, mutation.content, "utf8");
   }
   const nodes = [
     {
@@ -598,4 +603,67 @@ test("Ausschlussmuster, Safe-Env und Repository-Governance sind konsistent konfi
   assert.ok(agents.includes("npm run graphify:sync"));
   assert.ok(agents.includes("LOCAL_REQUIRED"));
   assert.ok(agents.includes("docs/33-graphify-wissensgraph.md"));
+});
+
+test("Dateiänderung waehrend des laufenden Extracts wird korrekt als STALE erkannt", () => {
+  withRepoFixture(({ dir, repo }) => {
+    const mutatingBin = createFakeGraphifyBinary(dir, {
+      mutateFileDuringExtract: {
+        path: path.join(repo, "src/index.ts"),
+        content: "export function hello() { return 999; }\n",
+      },
+    });
+    const env = { GRAPHIFY_BIN: mutatingBin.binPath };
+
+    const syncRes = runSyncCli(repo, ["sync", "--json"], env);
+    assert.equal(syncRes.status, 0, syncRes.stderr);
+    const syncJson = JSON.parse(syncRes.stdout);
+    assert.equal(syncJson.state, "STALE");
+
+    const statusRes = runSyncCli(repo, ["status", "--json"], env);
+    assert.equal(statusRes.status, 2);
+    assert.equal(JSON.parse(statusRes.stdout).state, "STALE");
+  });
+});
+
+test("Symlink-Repo-Root beim Audit, --no-install vor Query und --cwd=/--cache-dir= funktionieren", () => {
+  withRepoFixture(({ dir, repo }) => {
+    const symlinkRepo = path.join(dir, "repo-symlink");
+    symlinkSync(repo, symlinkRepo);
+
+    // Graphify liefert kanonischen Realpath zurueck, Aufrufer arbeitet ueber den Symlink-Pfad.
+    const realLeakyBin = createFakeGraphifyBinary(mkdtempSync(path.join(dir, "sym-leaky-")), {
+      leakForbiddenPath: path.join(repo, "apps/web/e2e/live/.auth/live-user.json"),
+    });
+    const rejected = runSyncCli(symlinkRepo, ["sync", "--json"], {
+      GRAPHIFY_BIN: realLeakyBin.binPath,
+    });
+    assert.equal(rejected.status, 1);
+    const rejectedJson = JSON.parse(rejected.stdout);
+    assert.equal(rejectedJson.action, "REJECTED");
+    assert.ok(rejectedJson.forbiddenPaths.includes("apps/web/e2e/live/.auth/live-user.json"));
+
+    // --auto-sync --no-install vor dem Query-Subkommando und --cwd=/--cache-dir=
+    const fake = createFakeGraphifyBinary(dir);
+    const customCache = path.join(dir, "custom-cache");
+    const queryRes = runSyncCli(
+      dir,
+      [
+        "query",
+        `--cwd=${repo}`,
+        `--cache-dir=${customCache}`,
+        "--auto-sync",
+        "--no-install",
+        "god-nodes",
+      ],
+      { GRAPHIFY_BIN: fake.binPath },
+    );
+    assert.equal(queryRes.status, 0, queryRes.stderr);
+    assert.ok(queryRes.stdout.includes(customCache));
+
+    // Editor-/OS-Dateien aus .graphifyignore sind ebenfalls ausgeschlossen.
+    assert.equal(isForbiddenPath(".vscode/settings.json"), true);
+    assert.equal(isForbiddenPath(".idea/workspace.xml"), true);
+    assert.equal(isForbiddenPath("src/.DS_Store"), true);
+  });
 });

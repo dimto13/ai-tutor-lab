@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -120,13 +121,32 @@ const FORBIDDEN_PATH_PATTERNS = [
   /\.log$/i,
   /\.local$/i,
   /\.(pem|key|p12|pfx|jks)$/i,
+  /(^|\/)\.vscode(\/|$)/i,
+  /(^|\/)\.idea(\/|$)/i,
+  /(^|\/)\.DS_Store$/i,
+  /\.sw[^/]?$/i,
 ];
+
+function safeRealpath(targetPath) {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
 
 export function normalizeRepoPath(rawPath, repoRoot = null) {
   let candidate = String(rawPath ?? "").trim();
   if (!candidate) return "";
   if (repoRoot && path.isAbsolute(candidate)) {
-    const rel = path.relative(path.resolve(repoRoot), path.resolve(candidate));
+    const resolvedRoot = path.resolve(repoRoot);
+    const resolvedCandidate = path.resolve(candidate);
+    let rel = path.relative(resolvedRoot, resolvedCandidate);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+      const realRoot = safeRealpath(resolvedRoot);
+      const realCandidate = safeRealpath(resolvedCandidate);
+      rel = path.relative(realRoot, realCandidate);
+    }
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
       candidate = rel;
     }
@@ -459,28 +479,41 @@ export function ensurePinnedGraphify({ offline = false, noInstall = false, env =
         ]
       : ["install", "--force", ...(python ? ["--python", python.binary] : []), expectedSpec];
 
-  const installRes = runCommand(installer.binary, args, { env });
-  if (installRes.error || installRes.status !== 0) {
-    return {
-      ...initial,
-      installedNow: false,
-      installer: installer.tool,
-      fallbackReason: `Installation von ${expectedSpec} ueber ${installer.tool} fehlgeschlagen (${formatCommandError(installRes)}). Fallback: reguläre Codeanalyse per rg/Dateilesung verwenden.`,
-    };
-  }
+  const installLockDir = path.join(os.tmpdir(), `ai-tutor-lab-${GRAPHIFY_PACKAGE}-install`);
+  const releaseInstallLock = acquireLock(installLockDir);
+  try {
+    // Nach Erwerb des benutzerweiten Install-Locks erneut pruefen (falls ein paralleles Worktree
+    // die Installation soeben abgeschlossen hat).
+    const afterWait = inspectGraphifyInstallation(buildSafeEnv(env));
+    if (afterWait.installed && afterWait.matchesPin) {
+      return { ...afterWait, installedNow: false, installer: null };
+    }
 
-  const refreshedEnv = buildSafeEnv(env);
-  const verified = inspectGraphifyInstallation(refreshedEnv);
-  if (!verified.installed || !verified.matchesPin) {
-    return {
-      ...verified,
-      installedNow: false,
-      installer: installer.tool,
-      fallbackReason: `Nach ${installer.tool}-Installation wurde erwartet ${GRAPHIFY_PINNED_VERSION}, gefunden ${verified.version ?? "keine"} (${verified.error ?? "PATH pruefen"}). Fallback: reguläre Codeanalyse per rg/Dateilesung verwenden.`,
-    };
-  }
+    const installRes = runCommand(installer.binary, args, { env });
+    if (installRes.error || installRes.status !== 0) {
+      return {
+        ...initial,
+        installedNow: false,
+        installer: installer.tool,
+        fallbackReason: `Installation von ${expectedSpec} ueber ${installer.tool} fehlgeschlagen (${formatCommandError(installRes)}). Fallback: reguläre Codeanalyse per rg/Dateilesung verwenden.`,
+      };
+    }
 
-  return { ...verified, installedNow: true, installer: installer.tool };
+    const refreshedEnv = buildSafeEnv(env);
+    const verified = inspectGraphifyInstallation(refreshedEnv);
+    if (!verified.installed || !verified.matchesPin) {
+      return {
+        ...verified,
+        installedNow: false,
+        installer: installer.tool,
+        fallbackReason: `Nach ${installer.tool}-Installation wurde erwartet ${GRAPHIFY_PINNED_VERSION}, gefunden ${verified.version ?? "keine"} (${verified.error ?? "PATH pruefen"}). Fallback: reguläre Codeanalyse per rg/Dateilesung verwenden.`,
+      };
+    }
+
+    return { ...verified, installedNow: true, installer: installer.tool };
+  } finally {
+    releaseInstallLock();
+  }
 }
 
 export function validateGraphArtifacts(graphOutDir, repoRoot = null) {
@@ -875,6 +908,11 @@ export function syncGraph({
     const tempMetaPath = path.join(cacheDir, `.meta-${process.pid}-${Date.now()}.json`);
 
     mkdirSync(stagingRoot, { recursive: true });
+    // Pre-Extract-Stand (HEAD + Fingerprint) vor dem Extract erfassen und genau diesen in
+    // meta.json speichern: Aendert sich waehrend des Builds eine Datei oder HEAD, erkennt
+    // der naechste status-/query-Aufruf den Drift korrekt als STALE statt faelschlich FRESH.
+    const preExtractContext = resolveWorktreeContext(context.repoRoot, activeEnv);
+    const preExtractFingerprint = computeRepoFingerprint(preExtractContext, activeEnv);
     const startedMs = Date.now();
     try {
       const extractRes = runCommand(
@@ -910,9 +948,6 @@ export function syncGraph({
         };
       }
 
-      // Aktuellen Fingerprint nach dem Extract erneut berechnen, damit parallele Dateiaenderungen
-      // waehrend des Builds nicht faelschlich als FRESH gestempelt werden.
-      const finalFingerprint = computeRepoFingerprint(context, activeEnv);
       const stats = extractStats(validation);
 
       // Atomarer Swap: bestehendes graphify-out kurzzeitig verschieben, neues einsetzen, altes loeschen.
@@ -939,13 +974,13 @@ export function syncGraph({
         pinnedVersion: GRAPHIFY_PINNED_VERSION,
         installedVersion: tool.version,
         mode: "code-only",
-        repoRoot: context.repoRoot,
-        gitDir: context.gitDir,
-        isLinkedWorktree: context.isLinkedWorktree,
-        branch: context.branch,
-        headSha: context.headSha,
-        dirtyFileCount: finalFingerprint.dirtyFiles.length,
-        stateFingerprint: finalFingerprint.stateFingerprint,
+        repoRoot: preExtractContext.repoRoot,
+        gitDir: preExtractContext.gitDir,
+        isLinkedWorktree: preExtractContext.isLinkedWorktree,
+        branch: preExtractContext.branch,
+        headSha: preExtractContext.headSha,
+        dirtyFileCount: preExtractFingerprint.dirtyFiles.length,
+        stateFingerprint: preExtractFingerprint.stateFingerprint,
         builtAt: new Date().toISOString(),
         durationMs,
         ...stats,
@@ -955,13 +990,18 @@ export function syncGraph({
       writeFileSync(tempMetaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
       renameSync(tempMetaPath, metaPath);
 
+      const postStatus = evaluateGraphStatus({ cwd: context.repoRoot, cacheDir, env: activeEnv });
+
       return {
         ok: true,
         action: beforeStatus.state === "MISSING" ? "CREATED" : "UPDATED",
-        state: "FRESH",
-        reason: `Graph erfolgreich ${beforeStatus.state === "MISSING" ? "erzeugt" : "aktualisiert"} (code-only, ohne LLM).`,
-        repoRoot: context.repoRoot,
-        gitDir: context.gitDir,
+        state: postStatus.state,
+        reason:
+          postStatus.state === "FRESH"
+            ? `Graph erfolgreich ${beforeStatus.state === "MISSING" ? "erzeugt" : "aktualisiert"} (code-only, ohne LLM).`
+            : `Graph erzeugt, aber Arbeitsbaum hat sich waehrend des Builds geaendert (${postStatus.state}: ${postStatus.reason}).`,
+        repoRoot: meta.repoRoot,
+        gitDir: meta.gitDir,
         cacheDir,
         graphPath: meta.graphPath,
         headSha: meta.headSha,
@@ -988,6 +1028,7 @@ export function queryGraph({
   cacheDir: explicitCacheDir = null,
   autoSync = false,
   offline = false,
+  noInstall = false,
   queryArgs = [],
   env = buildSafeEnv(),
 } = {}) {
@@ -1022,7 +1063,7 @@ export function queryGraph({
 
   let status = evaluateGraphStatus({ cwd, cacheDir: explicitCacheDir, env });
   if (status.state !== "FRESH" && autoSync) {
-    const syncResult = syncGraph({ cwd, cacheDir: explicitCacheDir, offline, env });
+    const syncResult = syncGraph({ cwd, cacheDir: explicitCacheDir, offline, noInstall, env });
     if (!syncResult.ok) {
       return {
         ok: false,
@@ -1091,16 +1132,24 @@ export function parseCliArgs(argv) {
       flags.force = true;
     } else if (arg === "--offline") {
       flags.offline = true;
-    } else if (arg === "--no-install" && positional[0] !== "query") {
+    } else if (arg === "--no-install") {
       flags.noInstall = true;
     } else if (arg === "--auto-sync") {
       flags.autoSync = true;
     } else if (arg === "--cache-dir") {
       flags.cacheDir = consumeOptionValue(argv, i, "--cache-dir");
       i += 1;
+    } else if (arg.startsWith("--cache-dir=")) {
+      const value = arg.slice("--cache-dir=".length);
+      if (!value) throw new Error("Option --cache-dir erwartet einen nicht-leeren Wert.");
+      flags.cacheDir = value;
     } else if (arg === "--cwd") {
       flags.cwd = consumeOptionValue(argv, i, "--cwd");
       i += 1;
+    } else if (arg.startsWith("--cwd=")) {
+      const value = arg.slice("--cwd=".length);
+      if (!value) throw new Error("Option --cwd erwartet einen nicht-leeren Wert.");
+      flags.cwd = value;
     } else {
       positional.push(arg);
     }
@@ -1216,6 +1265,7 @@ function main() {
       cacheDir: flags.cacheDir,
       autoSync: flags.autoSync,
       offline: flags.offline,
+      noInstall: flags.noInstall,
       queryArgs: rest,
     });
     if (res.stdout) process.stdout.write(res.stdout);
