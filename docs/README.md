@@ -48,6 +48,7 @@ vom POC zur produktreifen Plattform.
 | `30-jenkins-control-health.md`   | Echter Checkout-Pfad und aktuelle GitHub-Integrationsgates im Jenkins-Timer     | Steuerung, Betrieb       |
 | `31-jenkins-local-worker.md`     | PLAN-Dispatch, Quota-Reserve und Jenkins→RMI External Executor                  | Steuerung, Betrieb       |
 | `32-tutor-intent-routing.md`     | Absichtserkennung des Tutors, Meldungsangebot, Wissensquellen und Golden-Tests  | Entwicklung, QA          |
+| `33-graphify-wissensgraph.md`    | Lokaler Code-only-Wissensgraph: Versionspin, Bootstrap, Isolation, Ausschlüsse  | Entwicklung, LLM-Agenten |
 | `../prompts/model-briefing.md`   | Kompakter Kontext-Prompt für beliebige LLMs                                     | dich, LLM-Agenten        |
 
 Aufgabenlage, Planung und Meilensteine stehen nicht in Dateien, sondern ausschließlich in den

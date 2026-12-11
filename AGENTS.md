@@ -146,3 +146,18 @@
     „Not planned“ oder „Duplicate“ mit demselben Abschlussgrund. Der Workflow `Tracker Hygiene` meldet
     Verstöße mit `hygiene:violation` und öffnet falsch Geschlossenes wieder; Regeln und Labels stehen in
     [`docs/29-tracker-hygiene.md`](docs/29-tracker-hygiene.md).
+17. **Lokaler Graphify-Wissensgraph beim Session-Bootstrap (Code-only, ohne LLM).** Nach der
+    CONTROL- und Checkout-Discovery und vor der eigentlichen Codeanalyse führen lokale
+    Agenten-Sessions mit Shell-Zugriff automatisch `npm run graphify:sync` im eigenen Worktree
+    aus (`graphifyy==0.9.129`, AST/Code-only ohne LLM und ohne API-Keys, worktree-isoliert unter
+    `.graphify-cache/`). API-only Sessions ohne lokale Shell vermerken `LOCAL_REQUIRED` und
+    behaupten keinen lokalen Graph. Fehlt die lokale Installation im Offline-Betrieb oder ohne
+    `uv`/`pipx`, greift der reguläre Agenten-Fallback (`rg` und direktes Dateilesen);
+    Architektur-, Worker-Git-, CI- und Security-Gates bleiben unverändert. Keine automatischen
+    Schreiboperationen auf fremden Branches oder Worktrees, keine Überschreibung von `.githooks/`
+    und kein Netzwerk-Download in `npm ci`, `prepare`, Build, CI oder Deployment. Der Graph
+    dient ausschließlich als Navigationshilfe (`npm run graphify:query -- ...`); veraltete
+    (`STALE`) oder beschädigte Graphen dürfen niemals als aktueller Beleg verwendet werden, und
+    jeder Befund wird am echten Code verifiziert. GitHub-Issues und ACTIVE CONTROL bleiben die
+    alleinige SSOT. Details stehen in
+    [`docs/33-graphify-wissensgraph.md`](docs/33-graphify-wissensgraph.md).

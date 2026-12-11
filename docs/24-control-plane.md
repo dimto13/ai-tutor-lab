@@ -36,7 +36,10 @@ Jede neue Worker- oder PLAN-Session rekonstruiert ihren Zustand in dieser Reihen
 7. offene Tracker-Hygiene-Verstöße `is:open label:"hygiene:violation"` prüfen
    ([`29-tracker-hygiene.md`](29-tracker-hygiene.md)),
 8. eigenen autorisierten Queue-Punkt, Dependencies und Scope-Kollisionen bestimmen,
-9. erst danach mutieren.
+9. bei lokaler Shell vor der Codeanalyse im eigenen Worktree `npm run graphify:sync` ausführen
+   ([`33-graphify-wissensgraph.md`](33-graphify-wissensgraph.md)); API-only Sessions vermerken
+   `LOCAL_REQUIRED` und führen keine Schreiboperationen auf fremden Branches aus,
+10. erst danach mutieren.
 
 Chat-Historie und Modellgedächtnis sind niemals eine Ersatz-SSOT.
 

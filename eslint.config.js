@@ -16,6 +16,9 @@ export default tseslint.config(
       "**/.amplify-hosting",
       "**/.amplify",
       "**/.nitro",
+      "**/.graphify-cache",
+      "**/graphify-out",
+      "apps/web/e2e/live",
     ],
   },
   {

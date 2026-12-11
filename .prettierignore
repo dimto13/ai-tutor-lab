@@ -8,3 +8,6 @@ bun.lock
 routeTree.gen.ts
 .claude/settings.local.json
 platform-monitoring.json
+.graphify-cache
+graphify-out
+apps/web/e2e/live
