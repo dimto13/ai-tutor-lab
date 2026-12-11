@@ -160,9 +160,12 @@ Laufzeit-Transkripten (keine Schätzungen).
    Monorepo-übergreifende Importer (`scripts/` in Q17) und 2-Hop-Auswirkungen (`affected` in Q18:
    25 statt 13 betroffene Dateien) zuverlässiger als verzeichnisbegrenzte `rg`-Suchen — ohne
    falsche Beziehungen und ohne stale Belege.
-3. **Entscheidung (gezielter Einsatz statt Vollersatz):** Die lokale, nebenwirkungsfreie
-   Integration bleibt als **gezielte Navigationshilfe** für Impact-, Importer-, Caller- und
-   Hotspot-Analysen erhalten (`affected`, `importers`, `callers`, `tests`, `god-nodes`, `cycles`).
-   Für direkte Text-/Zeilen-Suchen und Dokumentationsabfragen bleibt `rg` + direktes Dateilesen
-   das bevorzugte Mittel. Ein persistenter lokaler MCP-Prozess (der `graph.json` einmal im Speicher
-   hält) oder Ollama-Semantik wird erst nach separater Qualitäts- und Datenschutzprüfung bewertet.
+3. **Entscheidung (automatischer Bootstrap, gezielter Query-Einsatz):** Der automatische
+   `npm run graphify:sync` beim lokalen Session-Bootstrap bleibt gemäß Owner-Auftrag erhalten
+   (nach dem einmaligen Erstaufbau idempotenter No-Op im Millisekundenbereich; Offline-/Fallback-
+   Betrieb über `--offline` oder fehlende CLI abgesichert). Für Abfragen dient der Graph als
+   **gezielte Navigationshilfe** bei Impact-, Importer-, Caller- und Hotspot-Analysen (`affected`,
+   `importers`, `callers`, `tests`, `god-nodes`, `cycles`). Für direkte Text-/Zeilen-Suchen und
+   Dokumentationsabfragen bleibt `rg` + direktes Dateilesen das bevorzugte Mittel. Ein persistenter
+   lokaler MCP-Prozess (der `graph.json` einmal im Speicher hält) oder Ollama-Semantik wird erst
+   nach separater Qualitäts- und Datenschutzprüfung bewertet.

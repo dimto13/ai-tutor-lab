@@ -7,6 +7,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -19,6 +21,7 @@ import {
   GRAPHIFY_PINNED_VERSION,
   buildSafeEnv,
   isForbiddenPath,
+  parseGitStatusPorcelainZ,
 } from "../../scripts/graphify-sync.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -320,15 +323,17 @@ test("fehlende Installation oder falsche Version meldet im Offline-Modus verstae
   });
 });
 
-test("fehlerhafter Graph oder beschaedigte meta.json wird als CORRUPT erkannt und repariert", () => {
+test("fehlerhafter Graph oder beschaedigte/fehlende meta.json wird als CORRUPT erkannt und repariert", () => {
   withRepoFixture(({ dir, repo }) => {
     const fake = createFakeGraphifyBinary(dir);
     const env = { GRAPHIFY_BIN: fake.binPath };
 
     assert.equal(runSyncCli(repo, ["sync"], env).status, 0);
     const graphPath = path.join(repo, ".graphify-cache/graphify-out/graph.json");
-    writeFileSync(graphPath, "{ broken json", "utf8");
+    const metaPath = path.join(repo, ".graphify-cache/meta.json");
 
+    // 1. Defekte graph.json
+    writeFileSync(graphPath, "{ broken json", "utf8");
     const corruptStatus = runSyncCli(repo, ["status", "--json"], env);
     assert.equal(corruptStatus.status, 2);
     assert.equal(JSON.parse(corruptStatus.stdout).state, "CORRUPT");
@@ -341,17 +346,126 @@ test("fehlerhafter Graph oder beschaedigte meta.json wird als CORRUPT erkannt un
     assert.equal(repaired.status, 0);
     assert.equal(JSON.parse(repaired.stdout).state, "FRESH");
 
-    // Verwaistes Lock mit toter PID blockiert den naechsten Sync nicht.
+    // 2. Defekte meta.json
+    writeFileSync(metaPath, "{ invalid meta", "utf8");
+    const corruptMeta = runSyncCli(repo, ["status", "--json"], env);
+    assert.equal(corruptMeta.status, 2);
+    assert.equal(JSON.parse(corruptMeta.stdout).state, "CORRUPT");
+    assert.equal(runSyncCli(repo, ["sync"], env).status, 0);
+
+    // 3. Fehlende meta.json bei vorhandenem graph.json
+    unlinkSync(metaPath);
+    const missingMeta = runSyncCli(repo, ["status", "--json"], env);
+    assert.equal(missingMeta.status, 2);
+    assert.equal(JSON.parse(missingMeta.stdout).state, "CORRUPT");
+    assert.equal(runSyncCli(repo, ["sync"], env).status, 0);
+
+    // 4. Verwaistes Lock mit toter PID blockiert den naechsten Sync nicht.
     const lockDir = path.join(repo, ".graphify-cache/.sync.lock");
     mkdirSync(lockDir, { recursive: true });
     writeFileSync(
       path.join(lockDir, "owner.json"),
-      JSON.stringify({ pid: 999999, startedAt: Date.now() - 60_000, host: os.hostname() }),
+      JSON.stringify({
+        token: "stale-token",
+        pid: 999999,
+        startedAt: Date.now() - 60_000,
+        host: os.hostname(),
+      }),
       "utf8",
     );
     const afterStaleLock = runSyncCli(repo, ["sync", "--json"], env);
     assert.equal(afterStaleLock.status, 0);
     assert.equal(JSON.parse(afterStaleLock.stdout).action, "UNCHANGED");
+  });
+});
+
+test("status meldet UNAVAILABLE bei falscher CLI, query --auto-sync repariert und --graph-Override wird gesperrt", () => {
+  withRepoFixture(({ dir, repo }) => {
+    const fake = createFakeGraphifyBinary(dir);
+    const wrongVersion = createFakeGraphifyBinary(mkdtempSync(path.join(dir, "wrong-")), {
+      version: "0.8.0",
+    });
+
+    // query --auto-sync baut fehlenden Cache automatisch auf.
+    const autoSynced = runSyncCli(repo, ["query", "--auto-sync", "god-nodes", "--top", "3"], {
+      GRAPHIFY_BIN: fake.binPath,
+    });
+    assert.equal(autoSynced.status, 0, autoSynced.stderr);
+    assert.match(autoSynced.stdout, /^OK:god-nodes:/);
+
+    // Cache ist vorhanden, aber falsche CLI-Version -> status muss UNAVAILABLE / usable=false melden.
+    const badCliStatus = runSyncCli(repo, ["status", "--json"], {
+      GRAPHIFY_BIN: wrongVersion.binPath,
+    });
+    assert.equal(badCliStatus.status, 2);
+    const badCliJson = JSON.parse(badCliStatus.stdout);
+    assert.equal(badCliJson.state, "UNAVAILABLE");
+    assert.equal(badCliJson.usable, false);
+
+    // --graph und --graph= duerfen bei query nicht ueberschrieben werden.
+    const overrideSpace = runSyncCli(repo, ["query", "god-nodes", "--graph", "/tmp/evil.json"], {
+      GRAPHIFY_BIN: fake.binPath,
+    });
+    assert.equal(overrideSpace.status, 2);
+    assert.match(overrideSpace.stderr, /--graph/);
+
+    const overrideEquals = runSyncCli(repo, ["query", "god-nodes", "--graph=/tmp/evil.json"], {
+      GRAPHIFY_BIN: fake.binPath,
+    });
+    assert.equal(overrideEquals.status, 2);
+    assert.match(overrideEquals.stderr, /--graph/);
+
+    // CLI-Hilfe und fehlender Optionswert liefern klare Exit-Codes.
+    const queryHelp = runSyncCli(repo, ["query", "--help"], { GRAPHIFY_BIN: fake.binPath });
+    assert.equal(queryHelp.status, 0);
+    assert.match(queryHelp.stdout, /Verwendung:/);
+
+    const missingCwd = runSyncCli(repo, ["status", "--cwd"], { GRAPHIFY_BIN: fake.binPath });
+    assert.equal(missingCwd.status, 2);
+    assert.match(missingCwd.stderr, /--cwd/);
+  });
+});
+
+test("Post-Build-Audit erkennt auch absolute verbotene Pfade und Symlink-Zielwechsel macht Cache STALE", () => {
+  withRepoFixture(({ dir, repo }) => {
+    const cleanBin = createFakeGraphifyBinary(dir);
+    const env = { GRAPHIFY_BIN: cleanBin.binPath };
+
+    // Symlink anlegen und syncen
+    const linkPath = path.join(repo, "src/current-link.ts");
+    symlinkSync("index.ts", linkPath);
+    assert.equal(runSyncCli(repo, ["sync"], env).status, 0);
+    assert.equal(runSyncCli(repo, ["status"], env).status, 0);
+
+    // Symlink-Ziel aendern -> muss STALE ausloesen
+    unlinkSync(linkPath);
+    symlinkSync("other-target.ts", linkPath);
+    const afterRetarget = runSyncCli(repo, ["status", "--json"], env);
+    assert.equal(afterRetarget.status, 2);
+    assert.equal(JSON.parse(afterRetarget.stdout).state, "STALE");
+
+    // Absoluter verbotener Pfad im Extract wird fail-closed abgewiesen
+    const absLeakyBin = createFakeGraphifyBinary(mkdtempSync(path.join(dir, "abs-leaky-")), {
+      leakForbiddenPath: path.join(repo, "amplify/data/award-score-write-run.generated.js"),
+    });
+    const absRejected = runSyncCli(repo, ["sync", "--force", "--json"], {
+      GRAPHIFY_BIN: absLeakyBin.binPath,
+    });
+    assert.equal(absRejected.status, 1);
+    const absJson = JSON.parse(absRejected.stdout);
+    assert.equal(absJson.action, "REJECTED");
+    assert.ok(absJson.forbiddenPaths.includes("amplify/data/award-score-write-run.generated.js"));
+
+    // Rename-/Copy-Paare in parseGitStatusPorcelainZ pruefen
+    const parsed = parseGitStatusPorcelainZ(
+      "R  src/new.ts\0src/old.ts\0C  src/copy.ts\0src/orig.ts\0",
+    );
+    assert.deepEqual(parsed, [
+      { status: "R ", path: "src/new.ts" },
+      { status: "R0", path: "src/old.ts" },
+      { status: "C ", path: "src/copy.ts" },
+      { status: "R0", path: "src/orig.ts" },
+    ]);
   });
 });
 

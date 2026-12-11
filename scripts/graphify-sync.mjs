@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   statSync,
@@ -25,8 +26,8 @@ import { fileURLToPath } from "node:url";
 // - Stale-Erkennung ueber gepinnte Version, HEAD-SHA, Ignore-Dateien und relevante
 //   uncommitted Aenderungen; veraltete oder beschaedigte Graphen gelten niemals als Beleg.
 // - Fail-closed Ausschlusspruefung nach jedem Build gegen Secrets, private Evidence,
-//   Builds, Lockfiles und Caches.
-// - Advisory-Lock + atomarer Verzeichnis-Swap gegen Parallelzugriffe.
+//   Builds, Lockfiles und Caches (inkl. absoluter Pfade).
+// - Advisory-Lock mit atomarem Stale-Rename + Ownership-Token sowie atomarem Cache-Swap.
 // - Keine Git-Hook-Installation, kein Seiteneffekt in `npm ci`, `prepare`, Build, CI oder Deploy.
 
 export const GRAPHIFY_PACKAGE = "graphifyy";
@@ -121,15 +122,20 @@ const FORBIDDEN_PATH_PATTERNS = [
   /\.(pem|key|p12|pfx|jks)$/i,
 ];
 
-export function normalizeRepoPath(rawPath) {
-  return String(rawPath ?? "")
-    .replaceAll("\\", "/")
-    .replace(/^\.\//, "")
-    .replace(/\/+$/, "");
+export function normalizeRepoPath(rawPath, repoRoot = null) {
+  let candidate = String(rawPath ?? "").trim();
+  if (!candidate) return "";
+  if (repoRoot && path.isAbsolute(candidate)) {
+    const rel = path.relative(path.resolve(repoRoot), path.resolve(candidate));
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      candidate = rel;
+    }
+  }
+  return candidate.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
 }
 
-export function isForbiddenPath(rawPath) {
-  const normalized = normalizeRepoPath(rawPath);
+export function isForbiddenPath(rawPath, repoRoot = null) {
+  const normalized = normalizeRepoPath(rawPath, repoRoot);
   if (!normalized) return false;
   return FORBIDDEN_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
@@ -142,7 +148,7 @@ export function buildSafeEnv(baseEnv = process.env) {
   const localBin = path.join(os.homedir(), ".local", "bin");
   const currentPath = env.PATH ?? "";
   const pathEntries = currentPath.split(path.delimiter).filter(Boolean);
-  if (existsSync(localBin) && !pathEntries.includes(localBin)) {
+  if (!pathEntries.includes(localBin)) {
     env.PATH = [localBin, ...pathEntries].join(path.delimiter);
   }
   return env;
@@ -176,6 +182,25 @@ export function isSupportedPythonVersion(tuple) {
   );
 }
 
+function formatCommandError(res) {
+  return (
+    res.error?.message ||
+    res.stderr.trim() ||
+    res.stdout.trim() ||
+    `Exit-Code ${String(res.status)}`
+  );
+}
+
+function extractStats(validation) {
+  return {
+    nodeCount: validation.nodeCount,
+    edgeCount: validation.edgeCount,
+    communityCount: validation.communityCount,
+    fileCount: validation.fileCount,
+    graphBytes: validation.graphBytes,
+  };
+}
+
 function runCommand(command, args, { cwd, env } = {}) {
   const result = spawnSync(command, args, {
     cwd,
@@ -198,9 +223,7 @@ function git(cwd, args, env) {
 export function resolveWorktreeContext(startDir = process.cwd(), env = buildSafeEnv()) {
   const top = git(startDir, ["rev-parse", "--show-toplevel"], env);
   if (top.error || top.status !== 0 || !top.stdout.trim()) {
-    throw new Error(
-      `Kein Git-Arbeitsbaum unter ${startDir}: ${top.stderr.trim() || top.error?.message || "git rev-parse fehlgeschlagen"}`,
-    );
+    throw new Error(`Kein Git-Arbeitsbaum unter ${startDir}: ${formatCommandError(top)}`);
   }
   const repoRoot = path.resolve(top.stdout.trim());
   const gitDirRes = git(repoRoot, ["rev-parse", "--absolute-git-dir"], env);
@@ -233,7 +256,8 @@ function hashFileContent(filePath) {
   try {
     const stat = lstatSync(filePath);
     if (stat.isSymbolicLink()) {
-      return `SYMLINK:${createHash("sha256").update(filePath).digest("hex")}`;
+      const target = readlinkSync(filePath);
+      return `SYMLINK:${createHash("sha256").update(target).digest("hex")}`;
     }
     if (stat.isDirectory()) {
       return "DIR";
@@ -288,13 +312,13 @@ export function computeRepoFingerprint(context, env = buildSafeEnv()) {
     env,
   );
   if (statusRes.status !== 0) {
-    throw new Error(`git status fehlgeschlagen: ${statusRes.stderr.trim()}`);
+    throw new Error(`git status fehlgeschlagen: ${formatCommandError(statusRes)}`);
   }
 
   const rawEntries = parseGitStatusPorcelainZ(statusRes.stdout);
   const relevantDirty = [];
   for (const entry of rawEntries) {
-    if (isForbiddenPath(entry.path)) continue;
+    if (isForbiddenPath(entry.path, context.repoRoot)) continue;
     relevantDirty.push(entry);
   }
   relevantDirty.sort((a, b) =>
@@ -326,12 +350,12 @@ export function resolveGraphifyBinary(env = buildSafeEnv()) {
     return env.GRAPHIFY_BIN;
   }
   const localCandidate = path.join(os.homedir(), ".local", "bin", "graphify");
+  if (existsSync(localCandidate)) {
+    return localCandidate;
+  }
   const whichRes = runCommand("which", ["graphify"], { env });
   if (whichRes.status === 0 && whichRes.stdout.trim()) {
     return whichRes.stdout.trim().split(/\r?\n/)[0];
-  }
-  if (existsSync(localCandidate)) {
-    return localCandidate;
   }
   return null;
 }
@@ -354,11 +378,7 @@ export function inspectGraphifyInstallation(env = buildSafeEnv()) {
       binary,
       version: null,
       matchesPin: false,
-      error:
-        versionRes.error?.message ||
-        versionRes.stderr.trim() ||
-        versionRes.stdout.trim() ||
-        `Exit-Code ${versionRes.status}`,
+      error: formatCommandError(versionRes),
     };
   }
   const version = parseGraphifyVersion(`${versionRes.stdout}\n${versionRes.stderr}`);
@@ -384,7 +404,7 @@ function detectInstaller(env = buildSafeEnv()) {
 }
 
 function detectPythonForInstall(env = buildSafeEnv()) {
-  for (const candidate of ["python3.12", "python3.13", "python3.11", "python3"]) {
+  for (const candidate of ["python3.14", "python3.13", "python3.12", "python3.11", "python3"]) {
     const res = runCommand(candidate, ["--version"], { env });
     if (res.status === 0) {
       const parsed = parsePythonVersion(`${res.stdout}\n${res.stderr}`);
@@ -441,20 +461,16 @@ export function ensurePinnedGraphify({ offline = false, noInstall = false, env =
 
   const installRes = runCommand(installer.binary, args, { env });
   if (installRes.error || installRes.status !== 0) {
-    const details =
-      installRes.stderr.trim() ||
-      installRes.stdout.trim() ||
-      installRes.error?.message ||
-      `Exit-Code ${installRes.status}`;
     return {
       ...initial,
       installedNow: false,
       installer: installer.tool,
-      fallbackReason: `Installation von ${expectedSpec} ueber ${installer.tool} fehlgeschlagen (${details}). Fallback: reguläre Codeanalyse per rg/Dateilesung verwenden.`,
+      fallbackReason: `Installation von ${expectedSpec} ueber ${installer.tool} fehlgeschlagen (${formatCommandError(installRes)}). Fallback: reguläre Codeanalyse per rg/Dateilesung verwenden.`,
     };
   }
 
-  const verified = inspectGraphifyInstallation(env);
+  const refreshedEnv = buildSafeEnv(env);
+  const verified = inspectGraphifyInstallation(refreshedEnv);
   if (!verified.installed || !verified.matchesPin) {
     return {
       ...verified,
@@ -467,7 +483,7 @@ export function ensurePinnedGraphify({ offline = false, noInstall = false, env =
   return { ...verified, installedNow: true, installer: installer.tool };
 }
 
-export function validateGraphArtifacts(graphOutDir) {
+export function validateGraphArtifacts(graphOutDir, repoRoot = null) {
   const graphPath = path.join(graphOutDir, "graph.json");
   if (!existsSync(graphPath)) {
     return { ok: false, reason: "graph.json fehlt", graphPath };
@@ -513,9 +529,9 @@ export function validateGraphArtifacts(graphOutDir) {
       communities.add(String(node.community));
     }
     if (typeof node.source_file === "string" && node.source_file.trim()) {
-      const normalized = normalizeRepoPath(node.source_file);
+      const normalized = normalizeRepoPath(node.source_file, repoRoot);
       sourceFiles.add(normalized);
-      if (isForbiddenPath(normalized)) {
+      if (isForbiddenPath(normalized, repoRoot)) {
         forbiddenHits.add(normalized);
       }
     }
@@ -530,8 +546,8 @@ export function validateGraphArtifacts(graphOutDir) {
         const keys = Object.keys(manifest);
         manifestFileCount = keys.length;
         for (const key of keys) {
-          const normalized = normalizeRepoPath(key);
-          if (isForbiddenPath(normalized)) {
+          const normalized = normalizeRepoPath(key, repoRoot);
+          if (isForbiddenPath(normalized, repoRoot)) {
             forbiddenHits.add(normalized);
           }
         }
@@ -586,6 +602,7 @@ function acquireLock(cacheDir, { timeoutMs = LOCK_WAIT_TIMEOUT_MS } = {}) {
   mkdirSync(cacheDir, { recursive: true });
   const lockDir = path.join(cacheDir, LOCK_DIR_NAME);
   const ownerFile = path.join(lockDir, "owner.json");
+  const lockToken = randomUUID();
   const deadline = Date.now() + timeoutMs;
 
   while (true) {
@@ -593,11 +610,31 @@ function acquireLock(cacheDir, { timeoutMs = LOCK_WAIT_TIMEOUT_MS } = {}) {
       mkdirSync(lockDir);
       writeFileSync(
         ownerFile,
-        JSON.stringify({ pid: process.pid, startedAt: Date.now(), host: os.hostname() }),
+        JSON.stringify({
+          token: lockToken,
+          pid: process.pid,
+          startedAt: Date.now(),
+          host: os.hostname(),
+        }),
         "utf8",
       );
       return () => {
-        rmSync(lockDir, { recursive: true, force: true });
+        // Nur freigeben, wenn owner.json noch unserem eigenen Token entspricht.
+        try {
+          const currentOwner = JSON.parse(readFileSync(ownerFile, "utf8"));
+          if (currentOwner?.token !== lockToken) {
+            return;
+          }
+        } catch {
+          return;
+        }
+        const releaseTmp = path.join(cacheDir, `.release-lock-${process.pid}-${Date.now()}`);
+        try {
+          renameSync(lockDir, releaseTmp);
+          rmSync(releaseTmp, { recursive: true, force: true });
+        } catch {
+          // Lock wurde zwischenzeitlich bereits entfernt oder uebernommen.
+        }
       };
     } catch (error) {
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") {
@@ -629,7 +666,14 @@ function acquireLock(cacheDir, { timeoutMs = LOCK_WAIT_TIMEOUT_MS } = {}) {
       }
 
       if (stale) {
-        rmSync(lockDir, { recursive: true, force: true });
+        // Atomares Wegschieben: nur der Prozess, dessen renameSync gewinnt, loescht das verwaiste Lock.
+        const staleTmp = path.join(cacheDir, `.stale-lock-${process.pid}-${Date.now()}`);
+        try {
+          renameSync(lockDir, staleTmp);
+          rmSync(staleTmp, { recursive: true, force: true });
+        } catch {
+          // Ein paralleler Prozess hat das verwaiste Lock bereits weggeschoben oder uebernommen.
+        }
         continue;
       }
 
@@ -707,7 +751,7 @@ export function evaluateGraphStatus({
     };
   }
 
-  const validation = validateGraphArtifacts(graphOutDir);
+  const validation = validateGraphArtifacts(graphOutDir, context.repoRoot);
   if (!validation.ok) {
     return {
       ...base,
@@ -718,6 +762,7 @@ export function evaluateGraphStatus({
     };
   }
 
+  const stats = extractStats(validation);
   const staleReasons = [];
   if (meta.schemaVersion !== GRAPHIFY_SCHEMA_VERSION) {
     staleReasons.push(`Schema-Version ${meta.schemaVersion} != ${GRAPHIFY_SCHEMA_VERSION}`);
@@ -744,13 +789,18 @@ export function evaluateGraphStatus({
       usable: false,
       reason: staleReasons.join("; "),
       meta,
-      stats: {
-        nodeCount: validation.nodeCount,
-        edgeCount: validation.edgeCount,
-        communityCount: validation.communityCount,
-        fileCount: validation.fileCount,
-        graphBytes: validation.graphBytes,
-      },
+      stats,
+    };
+  }
+
+  if (!tool.installed || !tool.matchesPin) {
+    return {
+      ...base,
+      state: "UNAVAILABLE",
+      usable: false,
+      reason: `Cache ist inhaltlich aktuell, aber gepinnte CLI ${GRAPHIFY_PACKAGE}==${GRAPHIFY_PINNED_VERSION} ist nicht verfuegbar (gefunden: ${tool.version ?? "keine"}).`,
+      meta,
+      stats,
     };
   }
 
@@ -760,13 +810,7 @@ export function evaluateGraphStatus({
     usable: true,
     reason: "Graph ist aktuell, validiert und auf dieses Worktree isoliert.",
     meta,
-    stats: {
-      nodeCount: validation.nodeCount,
-      edgeCount: validation.edgeCount,
-      communityCount: validation.communityCount,
-      fileCount: validation.fileCount,
-      graphBytes: validation.graphBytes,
-    },
+    stats,
   };
 }
 
@@ -801,7 +845,8 @@ export function syncGraph({
       };
     }
 
-    const beforeStatus = evaluateGraphStatus({ cwd: context.repoRoot, cacheDir, env });
+    const activeEnv = buildSafeEnv(env);
+    const beforeStatus = evaluateGraphStatus({ cwd: context.repoRoot, cacheDir, env: activeEnv });
     if (!force && beforeStatus.state === "FRESH") {
       return {
         ok: true,
@@ -835,28 +880,23 @@ export function syncGraph({
       const extractRes = runCommand(
         tool.binary,
         ["extract", context.repoRoot, "--code-only", "--out", stagingRoot, "--force"],
-        { cwd: context.repoRoot, env },
+        { cwd: context.repoRoot, env: activeEnv },
       );
       const durationMs = Date.now() - startedMs;
 
       if (extractRes.error || extractRes.status !== 0) {
-        const details =
-          extractRes.stderr.trim() ||
-          extractRes.stdout.trim() ||
-          extractRes.error?.message ||
-          `Exit-Code ${extractRes.status}`;
         return {
           ok: false,
           action: "FAILED",
           state: beforeStatus.state,
-          reason: `graphify extract --code-only fehlgeschlagen: ${details}`,
+          reason: `graphify extract --code-only fehlgeschlagen: ${formatCommandError(extractRes)}`,
           repoRoot: context.repoRoot,
           cacheDir,
           durationMs,
         };
       }
 
-      const validation = validateGraphArtifacts(stagingGraphOut);
+      const validation = validateGraphArtifacts(stagingGraphOut, context.repoRoot);
       if (!validation.ok) {
         return {
           ok: false,
@@ -872,7 +912,8 @@ export function syncGraph({
 
       // Aktuellen Fingerprint nach dem Extract erneut berechnen, damit parallele Dateiaenderungen
       // waehrend des Builds nicht faelschlich als FRESH gestempelt werden.
-      const finalFingerprint = computeRepoFingerprint(context, env);
+      const finalFingerprint = computeRepoFingerprint(context, activeEnv);
+      const stats = extractStats(validation);
 
       // Atomarer Swap: bestehendes graphify-out kurzzeitig verschieben, neues einsetzen, altes loeschen.
       let movedBackup = false;
@@ -907,11 +948,7 @@ export function syncGraph({
         stateFingerprint: finalFingerprint.stateFingerprint,
         builtAt: new Date().toISOString(),
         durationMs,
-        nodeCount: validation.nodeCount,
-        edgeCount: validation.edgeCount,
-        communityCount: validation.communityCount,
-        fileCount: validation.fileCount,
-        graphBytes: validation.graphBytes,
+        ...stats,
         graphPath: path.join(targetGraphOut, "graph.json"),
       };
 
@@ -933,13 +970,7 @@ export function syncGraph({
         installedVersion: tool.version,
         installedNow: tool.installedNow,
         durationMs,
-        stats: {
-          nodeCount: validation.nodeCount,
-          edgeCount: validation.edgeCount,
-          communityCount: validation.communityCount,
-          fileCount: validation.fileCount,
-          graphBytes: validation.graphBytes,
-        },
+        stats,
         meta,
       };
     } finally {
@@ -978,6 +1009,17 @@ export function queryGraph({
     };
   }
 
+  const hasGraphOverride = queryArgs.some((arg) => arg === "--graph" || arg.startsWith("--graph="));
+  if (hasGraphOverride) {
+    return {
+      ok: false,
+      exitCode: 2,
+      stdout: "",
+      stderr:
+        "Das Argument `--graph` darf bei `graphify:query` nicht ueberschrieben werden; es wird immer der validierte Worktree-Cache genutzt.",
+    };
+  }
+
   let status = evaluateGraphStatus({ cwd, cacheDir: explicitCacheDir, env });
   if (status.state !== "FRESH" && autoSync) {
     const syncResult = syncGraph({ cwd, cacheDir: explicitCacheDir, offline, env });
@@ -997,23 +1039,11 @@ export function queryGraph({
       ok: false,
       exitCode: 2,
       stdout: "",
-      stderr: `Graphify-Cache ist ${status.state} (${status.reason}). Ein veralteter oder fehlender Graph darf nicht als aktueller Beleg verwendet werden. Bitte zuerst \`npm run graphify:sync\` ausfuehren (oder \`--auto-sync\` nutzen).`,
+      stderr: `Graphify-Cache ist ${status.state} (${status.reason}). Ein veralteter, fehlender oder nicht ausfuehrbarer Graph darf nicht als aktueller Beleg verwendet werden. Bitte zuerst \`npm run graphify:sync\` ausfuehren (oder \`--auto-sync\` nutzen).`,
     };
   }
 
-  if (!status.binary || !status.toolMatchesPin) {
-    return {
-      ok: false,
-      exitCode: 1,
-      stdout: "",
-      stderr: `Gepinnte graphify CLI (${GRAPHIFY_PINNED_VERSION}) nicht verfuegbar (gefunden: ${status.installedVersion ?? "keine"}).`,
-    };
-  }
-
-  const forwardedArgs = [...queryArgs];
-  if (!forwardedArgs.includes("--graph")) {
-    forwardedArgs.push("--graph", status.graphPath);
-  }
+  const forwardedArgs = [...queryArgs, "--graph", status.graphPath];
   const res = runCommand(status.binary, forwardedArgs, { cwd: status.repoRoot, env });
   return {
     ok: res.status === 0,
@@ -1024,7 +1054,15 @@ export function queryGraph({
   };
 }
 
-function parseCliArgs(argv) {
+function consumeOptionValue(argv, index, optionName) {
+  const next = argv[index + 1];
+  if (next === undefined || next === "" || next.startsWith("-")) {
+    throw new Error(`Option ${optionName} erwartet einen nicht-leeren Wert.`);
+  }
+  return next;
+}
+
+export function parseCliArgs(argv) {
   const flags = {
     json: false,
     force: false,
@@ -1038,42 +1076,31 @@ function parseCliArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (positional[0] === "query" && positional.length >= 1) {
-      if (arg === "--auto-sync" && positional.length === 1) {
-        flags.autoSync = true;
-        continue;
-      }
-      if (arg === "--offline" && positional.length === 1) {
-        flags.offline = true;
-        continue;
-      }
-      if (arg === "--cache-dir" && positional.length === 1 && argv[i + 1]) {
-        flags.cacheDir = argv[i + 1];
-        i += 1;
-        continue;
-      }
-      if (arg === "--cwd" && positional.length === 1 && argv[i + 1]) {
-        flags.cwd = argv[i + 1];
-        i += 1;
-        continue;
-      }
+    const inQuerySubcommand = positional[0] === "query" && positional.length >= 2;
+    if (inQuerySubcommand) {
       positional.push(arg);
       continue;
     }
 
-    if (arg === "--json") flags.json = true;
-    else if (arg === "--force") flags.force = true;
-    else if (arg === "--offline") flags.offline = true;
-    else if (arg === "--no-install") flags.noInstall = true;
-    else if (arg === "--auto-sync") flags.autoSync = true;
-    else if (arg === "--cache-dir" && argv[i + 1]) {
-      flags.cacheDir = argv[i + 1];
+    if (arg === "-h" || arg === "--help") {
+      return { command: "help", rest: [], flags };
+    }
+    if (arg === "--json" && positional[0] !== "query") {
+      flags.json = true;
+    } else if (arg === "--force" && positional[0] !== "query") {
+      flags.force = true;
+    } else if (arg === "--offline") {
+      flags.offline = true;
+    } else if (arg === "--no-install" && positional[0] !== "query") {
+      flags.noInstall = true;
+    } else if (arg === "--auto-sync") {
+      flags.autoSync = true;
+    } else if (arg === "--cache-dir") {
+      flags.cacheDir = consumeOptionValue(argv, i, "--cache-dir");
       i += 1;
-    } else if (arg === "--cwd" && argv[i + 1]) {
-      flags.cwd = argv[i + 1];
+    } else if (arg === "--cwd") {
+      flags.cwd = consumeOptionValue(argv, i, "--cwd");
       i += 1;
-    } else if (arg === "-h" || arg === "--help") {
-      positional.push("help");
     } else {
       positional.push(arg);
     }
@@ -1104,7 +1131,15 @@ function printUsage() {
 }
 
 function main() {
-  const { command, rest, flags } = parseCliArgs(process.argv.slice(2));
+  let parsed;
+  try {
+    parsed = parseCliArgs(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    printUsage();
+    process.exit(2);
+  }
+  const { command, rest, flags } = parsed;
   if (command === "help") {
     printUsage();
     process.exit(0);
@@ -1184,8 +1219,9 @@ function main() {
       queryArgs: rest,
     });
     if (res.stdout) process.stdout.write(res.stdout);
-    if (res.stderr)
+    if (res.stderr) {
       process.stderr.write(res.stderr.endsWith("\n") ? res.stderr : `${res.stderr}\n`);
+    }
     process.exit(res.exitCode);
   }
 
