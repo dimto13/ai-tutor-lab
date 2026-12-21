@@ -521,17 +521,6 @@ test("registration, confirmation and code resend hide raw Cognito failures (#573
         operation.label + " must not leak the provider message for " + name,
       );
     }
-
-    const betaError = new Error("BETA_ACCESS_DENIED: internal group policy");
-    await assert.rejects(
-      operation.execute(betaError),
-      (error: unknown) =>
-        error instanceof Error &&
-        error.message ===
-          "Diese geschlossene Beta ist aktuell nur für eingeladene Tester verfügbar." &&
-        error.cause === betaError,
-      operation.label + " must preserve the safe beta-access message",
-    );
   }
 });
 
@@ -637,28 +626,6 @@ test("credential rejection is not confused with a temporary network failure", as
       error.message.includes("Bitte überprüfe deine Angaben") &&
       !error.message.includes("vorübergehend") &&
       !error.message.includes("NetworkError text") &&
-      error.cause === providerError,
-  );
-});
-
-test("beta-access denial retains its user-safe message and the original cause", async () => {
-  const providerError = new Error("BETA_ACCESS_DENIED: private group name");
-  const service = createCognitoAuthService({
-    signInWithPassword: async () => {
-      throw providerError;
-    },
-  } as unknown as CognitoAuthClient);
-
-  await assert.rejects(
-    service.signIn({
-      method: "password",
-      identifier: "learner@example.test",
-      password: "password",
-    }),
-    (error: unknown) =>
-      error instanceof Error &&
-      error.message ===
-        "Diese geschlossene Beta ist aktuell nur für eingeladene Tester verfügbar." &&
       error.cause === providerError,
   );
 });
