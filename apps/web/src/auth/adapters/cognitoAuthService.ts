@@ -6,10 +6,6 @@ import {
   type CognitoAuthClient,
 } from "./awsCognitoClient.ts";
 
-const BETA_ACCESS_DENIED_MARKER = "BETA_ACCESS_DENIED";
-const BETA_ACCESS_DENIED_MESSAGE =
-  "Diese geschlossene Beta ist aktuell nur für eingeladene Tester verfügbar.";
-
 function toAuthSession(
   snapshot: Awaited<ReturnType<CognitoAuthClient["getSession"]>>,
 ): AuthSession | null {
@@ -26,13 +22,6 @@ function toAuthSession(
     accessToken: snapshot.accessToken,
     expiresAt: snapshot.expiresAt,
   };
-}
-
-function betaAccessError(error: unknown): Error | null {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.includes(BETA_ACCESS_DENIED_MARKER)
-    ? new Error(BETA_ACCESS_DENIED_MESSAGE, { cause: error })
-    : null;
 }
 
 // Only recognized connection/system failures receive retry-later guidance.
@@ -59,9 +48,6 @@ function isTemporarySignInError(error: unknown): boolean {
 }
 
 function safeSignInError(error: unknown): Error {
-  const betaError = betaAccessError(error);
-  if (betaError) return betaError;
-
   return new Error(
     isTemporarySignInError(error)
       ? "Die Anmeldung ist vorübergehend nicht verfügbar. Bitte überprüfe deine Verbindung oder versuche es später erneut."
@@ -92,9 +78,6 @@ function safeAuthActionError(
   error: unknown,
   operation: keyof typeof AUTH_ACTION_ERROR_MESSAGES,
 ): Error {
-  const betaError = betaAccessError(error);
-  if (betaError) return betaError;
-
   const messages = AUTH_ACTION_ERROR_MESSAGES[operation];
   return new Error(isTemporarySignInError(error) ? messages.temporary : messages.generic, {
     cause: error,
