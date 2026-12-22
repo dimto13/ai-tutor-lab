@@ -99,6 +99,27 @@ Label-Events melden keine neue Pflicht-Lücke, sondern räumen nur eine behobene
 - Elemente, die vor der Aktivierung am 2026-10-02 geschlossen wurden, sind Altbestand und werden nicht
   rückwirkend wiedergeöffnet.
 
+## Branches geschlossener PRs
+
+Der Head-Branch eines geschlossenen PRs wird automatisch gelöscht, auf zwei Wegen:
+
+- **Gemergte PRs:** Die Repository-Einstellung `delete_branch_on_merge` ist aktiv. GitHub löscht
+  den Branch beim Merge und setzt die Basis abhängiger PRs auf die Basis des gemergten PRs um.
+- **Ohne Merge geschlossene PRs:** Der Workflow `PR Branch Cleanup`
+  ([`.github/workflows/pr-branch-cleanup.yml`](../.github/workflows/pr-branch-cleanup.yml), Skript
+  [`scripts/pr-branch-cleanup.mjs`](../scripts/pr-branch-cleanup.mjs)) löscht den Branch erst, wenn
+  der PR regelkonform abgeschlossen ist: mit Abschlussgrund nach den Regeln oben, ohne
+  `hygiene:violation` und nach der Karenzzeit. Vorher braucht der Guard den Branch, um den PR
+  wiederöffnen zu können. Ob ein Abschlussgrund vorliegt, entscheidet dieselbe Funktion wie im
+  Guard. Gemergte PRs prüft der Workflow als Sicherheitsnetz zur Einstellung mit.
+
+Nie gelöscht werden `main`, `deploy`, der Default-Branch, Branches aus Forks, ein Branch mit Commits
+nach dem Schließen und ein Branch, der Head oder Basis eines offenen PRs ist. Der Workflow läuft
+stündlich und auf Abruf, aber nie auf einem PR-Event: Er braucht `contents: write`, der
+Hygiene-Workflow auf `pull_request_target` bekommt diese Rechte bewusst nicht. Betrachtet werden die
+in den letzten drei Tagen aktualisierten geschlossenen PRs. Ein gelöschter Branch bleibt über
+`refs/pull/<n>/head` erhalten und lässt sich am PR mit „Restore branch“ zurückholen.
+
 ## PLAN und Worker
 
 PLAN prüft in jedem Lauf `is:open label:"hygiene:violation"` und behandelt diese Elemente vor neuer
@@ -112,6 +133,12 @@ Ohne `--apply` läuft der Guard trocken und gibt nur aus, was er täte:
 ```sh
 GITHUB_REPOSITORY=dimto13/ai-tutor-lab GITHUB_TOKEN=<token> \
   node scripts/tracker-hygiene.mjs --sweep --main-ref origin/main
+```
+
+Dasselbe gilt für das Aufräumen der Branches:
+
+```sh
+GITHUB_REPOSITORY=dimto13/ai-tutor-lab GITHUB_TOKEN=<token> node scripts/pr-branch-cleanup.mjs
 ```
 
 Hinter einem HTTPS-Proxy zusätzlich `NODE_USE_ENV_PROXY=1` setzen.

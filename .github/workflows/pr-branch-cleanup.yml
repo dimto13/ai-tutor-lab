@@ -1,0 +1,44 @@
+name: PR Branch Cleanup
+
+# Loescht die Head-Branches geschlossener PRs nach den Regeln aus docs/29-tracker-hygiene.md:
+# gemergte PRs als Sicherheitsnetz zur Repository-Einstellung `delete_branch_on_merge`, ohne Merge
+# geschlossene PRs erst mit Abschlussgrund, damit der Tracker-Hygiene-Guard sie bis dahin noch
+# wiedereroeffnen kann.
+#
+# Bewusst nur `schedule` und `workflow_dispatch`: Der Job braucht `contents: write`, und diese
+# Rechte bekommt kein Workflow, den ein PR ausloest. Er fuehrt ausschliesslich das Skript vom
+# Default-Branch aus und installiert keine Abhaengigkeiten.
+
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: pr-branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Delete branches of closed pull requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/pr-branch-cleanup.mjs --apply

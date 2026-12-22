@@ -435,8 +435,24 @@ export function createGitHubClient({ repository, token, apiUrl, fetchImpl = fetc
     return results;
   }
 
+  // Branch-Namen wie `chat1/619-fix` bleiben als Pfad lesbar; nur die Segmente werden kodiert.
+  const branchPath = (branch) => branch.split("/").map(encodeURIComponent).join("/");
+
   return {
     getItem: (number) => request("GET", `/issues/${number}`),
+    getPull: (number) => request("GET", `/pulls/${number}`),
+    listPulls: (params) => paginate("/pulls", params),
+    // Aktueller Stand eines Branches, `null`, wenn es ihn nicht (mehr) gibt.
+    getBranchSha: async (branch) => {
+      try {
+        const ref = await request("GET", `/git/ref/heads/${branchPath(branch)}`);
+        return ref?.object?.sha ?? null;
+      } catch (error) {
+        if (error.status === 404) return null;
+        throw error;
+      }
+    },
+    deleteBranch: (branch) => request("DELETE", `/git/refs/heads/${branchPath(branch)}`),
     listItems: (params) => paginate("/issues", params),
     listComments: (number) => paginate(`/issues/${number}/comments`),
     listTimeline: (number) => paginate(`/issues/${number}/timeline`),
