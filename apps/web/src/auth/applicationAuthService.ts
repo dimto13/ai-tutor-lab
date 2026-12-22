@@ -40,6 +40,9 @@ function createLazyCognitoAuthService(outputsUrl: string): AuthService {
     async signIn(request) {
       return (await getService()).signIn(request);
     },
+    async completeNewPassword(request) {
+      return (await getService()).completeNewPassword(request);
+    },
     async signUp(request) {
       return (await getService()).signUp(request);
     },

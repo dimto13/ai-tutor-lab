@@ -43,6 +43,11 @@ export function createLocalAuthService(options: LocalAuthServiceOptions): AuthSe
       };
     },
 
+    async completeNewPassword(): Promise<SignInResult> {
+      currentSession = createSession();
+      return { status: "authenticated", session: currentSession };
+    },
+
     async signUp(request): Promise<SignUpResult> {
       return {
         status: "complete",

@@ -130,4 +130,17 @@ dataTemplate.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
   EventSourceArn: {},
 });
 
+// #648: apps/web/src/auth/passwordPolicy.ts shows exactly these rules to learners.
+Template.fromStack(backend.auth.stack).hasResourceProperties("AWS::Cognito::UserPool", {
+  Policies: {
+    PasswordPolicy: {
+      MinimumLength: 8,
+      RequireLowercase: true,
+      RequireNumbers: true,
+      RequireSymbols: false,
+      RequireUppercase: true,
+    },
+  },
+});
+
 console.log("Amplify CloudFormation graph smoke succeeded.");

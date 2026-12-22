@@ -34,6 +34,10 @@ export const backend = defineBackend({
 const { cfnIdentityPool, cfnUserPool } = backend.auth.resources.cfnResources;
 cfnIdentityPool.allowUnauthenticatedIdentities = false;
 
+// #648: Password generators often omit symbols, so symbols are allowed but not required. All other
+// Amplify defaults stay. Keep apps/web/src/auth/passwordPolicy.ts in sync with this policy.
+cfnUserPool.addPropertyOverride("Policies.PasswordPolicy.RequireSymbols", false);
+
 // Closed-beta privacy baseline (#508): apply 30-day retention to every Lambda log group currently
 // managed by this backend. LogRetention updates the policy of an existing group (or waits for Lambda
 // to create it) instead of trying to take CloudFormation ownership of an already-created group.

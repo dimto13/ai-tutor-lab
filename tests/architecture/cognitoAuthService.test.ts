@@ -21,6 +21,9 @@ function createFakeClient(overrides: Partial<CognitoAuthClient> = {}): CognitoAu
     async signInWithPassword() {
       return "done";
     },
+    async completeNewPassword() {
+      return "done";
+    },
     async signInWithOidc() {},
     async signUpWithPassword() {
       return { status: "complete" };
@@ -119,6 +122,34 @@ test("Cognito password sign-in exposes unfinished sign-up as confirmation reques
   });
 });
 
+test("Cognito initial password leads to a new-password step and then to a session (#648)", async () => {
+  let submitted: string | null = null;
+  const auth = createCognitoAuthService(
+    createFakeClient({
+      async signInWithPassword() {
+        return "new_password_required";
+      },
+      async completeNewPassword(newPassword) {
+        submitted = newPassword;
+        return "done";
+      },
+    }),
+  );
+
+  assert.deepEqual(
+    await auth.signIn({
+      method: "password",
+      identifier: "learner@example.test",
+      password: "initial",
+    }),
+    { status: "new_password_required" },
+  );
+  const result = await auth.completeNewPassword({ newPassword: "Own-Secret-1" });
+
+  assert.equal(submitted, "Own-Secret-1");
+  assert.equal(result.status, "authenticated");
+});
+
 test("Cognito OIDC sign-in stays provider-neutral above the adapter", async () => {
   let providerId: string | null = null;
   const client = createFakeClient({
@@ -211,7 +242,7 @@ test("Cognito adapter rejects unsupported additional sign-in steps", async () =>
       identifier: "learner@example.test",
       password: "secret",
     }),
-    /additional verification step/,
+    /weiterer Anmeldeschritt/,
   );
 });
 

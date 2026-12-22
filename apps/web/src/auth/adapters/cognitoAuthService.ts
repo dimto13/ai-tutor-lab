@@ -56,7 +56,23 @@ function safeSignInError(error: unknown): Error {
   );
 }
 
+function hasErrorName(error: unknown, name: string): boolean {
+  return typeof error === "object" && error !== null && "name" in error && error.name === name;
+}
+
+const UNSUPPORTED_SIGN_IN_STEP_MESSAGE =
+  "Für dieses Lernkonto ist ein weiterer Anmeldeschritt nötig, der hier nicht unterstützt wird.";
+
+const PASSWORD_REJECTED_MESSAGE =
+  "Dieses Passwort wurde nicht akzeptiert. Bitte wähle ein Passwort, das alle Passwortregeln erfüllt.";
+
 const AUTH_ACTION_ERROR_MESSAGES = {
+  completeNewPassword: {
+    generic:
+      "Das neue Passwort konnte nicht gespeichert werden. Bitte melde dich erneut mit deinem Startpasswort an.",
+    temporary:
+      "Das neue Passwort konnte vorübergehend nicht gespeichert werden. Bitte versuche es später erneut.",
+  },
   signUp: {
     generic: "Registrierung fehlgeschlagen. Bitte überprüfe deine Angaben und versuche es erneut.",
     temporary:
@@ -78,6 +94,15 @@ function safeAuthActionError(
   error: unknown,
   operation: keyof typeof AUTH_ACTION_ERROR_MESSAGES,
 ): Error {
+  if (hasErrorName(error, "InvalidPasswordException")) {
+    return new Error(PASSWORD_REJECTED_MESSAGE, { cause: error });
+  }
+  if (operation === "signUp" && hasErrorName(error, "UsernameExistsException")) {
+    return new Error(
+      "Für diese E-Mail-Adresse gibt es bereits ein Lernkonto. Bitte melde dich an.",
+      { cause: error },
+    );
+  }
   const messages = AUTH_ACTION_ERROR_MESSAGES[operation];
   return new Error(isTemporarySignInError(error) ? messages.temporary : messages.generic, {
     cause: error,
@@ -87,6 +112,20 @@ function safeAuthActionError(
 export function createCognitoAuthService(
   client: CognitoAuthClient = createAmplifyCognitoClient(),
 ): AuthService {
+  const authenticatedResult = async (): Promise<SignInResult> => {
+    let snapshot: Awaited<ReturnType<CognitoAuthClient["getSession"]>>;
+    try {
+      snapshot = await client.getSession();
+    } catch (error) {
+      throw safeSignInError(error);
+    }
+    const session = toAuthSession(snapshot);
+    if (!session) {
+      throw new Error("Authentication completed without an available user session.");
+    }
+    return { status: "authenticated", session };
+  };
+
   return {
     async getSession() {
       return toAuthSession(await client.getSession());
@@ -118,25 +157,22 @@ export function createCognitoAuthService(
           email: request.identifier,
         };
       }
-      if (outcome !== "done") {
-        throw new Error("Authentication requires an additional verification step.");
-      }
+      if (outcome === "new_password_required") return { status: "new_password_required" };
+      if (outcome !== "done") throw new Error(UNSUPPORTED_SIGN_IN_STEP_MESSAGE);
 
-      let snapshot: Awaited<ReturnType<CognitoAuthClient["getSession"]>>;
+      return authenticatedResult();
+    },
+
+    async completeNewPassword(request): Promise<SignInResult> {
+      let outcome: Awaited<ReturnType<CognitoAuthClient["completeNewPassword"]>>;
       try {
-        snapshot = await client.getSession();
+        outcome = await client.completeNewPassword(request.newPassword);
       } catch (error) {
-        throw safeSignInError(error);
+        throw safeAuthActionError(error, "completeNewPassword");
       }
-      const session = toAuthSession(snapshot);
-      if (!session) {
-        throw new Error("Authentication completed without an available user session.");
-      }
+      if (outcome !== "done") throw new Error(UNSUPPORTED_SIGN_IN_STEP_MESSAGE);
 
-      return {
-        status: "authenticated",
-        session,
-      };
+      return authenticatedResult();
     },
 
     async signUp(request): Promise<SignUpResult> {

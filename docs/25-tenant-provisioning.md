@@ -10,6 +10,17 @@ Die E-Mail-Self-Service-Registrierung steht jeder Person offen; es gibt keine Ei
 
 Ein Account wird über den administrativen Cognito-Pfad deaktiviert oder gelöscht. Weitergehender Missbrauchsschutz (Captcha, Rate-Limits, Kostenbegrenzung) ist nicht Teil dieses Vertrags und wird bei Bedarf als eigenes Issue umgesetzt.
 
+### Owner-Prozess: einzelne Accounts manuell anlegen
+
+Der Regelweg ist die Selbstregistrierung. Ein administrativ angelegter Account (Cognito-Status `FORCE_CHANGE_PASSWORD`) meldet sich mit dem Startpasswort an und legt danach in der App ein eigenes Passwort fest (#648). Das Startpasswort gilt höchstens sieben Tage.
+
+Dieser Weg löst `PostConfirmation_ConfirmSignUp` nicht aus. Der Owner muss den Account deshalb zusätzlich in die Gruppe `tenant:default` aufnehmen, sonst bleiben die mandantengebundenen Datenpfade gesperrt:
+
+```sh
+aws cognito-idp admin-add-user-to-group \
+  --user-pool-id <user-pool-id> --username <e-mail> --group-name tenant:default
+```
+
 ## Self-Service-Registrierung
 
 Für per E-Mail registrierte und bestätigte Nutzer existiert der Bootstrap-Tenant `tenant:default`. `amplify/auth/resource.ts` deklariert diese Gruppe als Backend-Ressource und verdrahtet `tenantPostConfirmation` über den nativen Amplify-Gen2-Vertrag `defineAuth.triggers.postConfirmation`. Die Trigger-Funktion ist mit `defineFunction` in `amplify/auth/post-confirmation/resource.ts` definiert. Ihre Resource-Berechtigung ist auf `addUserToGroup` begrenzt; der Handler fügt den bestätigten Nutzer serverseitig zu `tenant:default` hinzu.
@@ -30,6 +41,8 @@ Damit ist die Provisionierung Bestandteil des reproduzierbaren Amplify-Deploymen
 - Föderierte OIDC-Anmeldungen lösen Cognitos Post-Confirmation-Trigger nicht aus. Deren Tenant-Zuordnung muss deshalb durch den jeweiligen serverseitigen Enterprise-Provisionierungspfad erfolgen; sie darf nicht clientseitig nachgebildet werden.
 
 ## Fehlerdarstellung
+
+Die Passwortregeln stehen in `apps/web/src/auth/passwordPolicy.ts` und werden vor dem Absenden angezeigt und geprüft. Verlangt werden mindestens 8 Zeichen, Groß- und Kleinbuchstaben und eine Ziffer; Sonderzeichen sind erlaubt, aber nicht Pflicht, damit Passwortgeneratoren funktionieren. Maßgeblich bleibt die Cognito-Passwortrichtlinie in `amplify/backend.ts`; wer sie ändert, passt beide Stellen an.
 
 Registrierungs-, Bestätigungs- und Anmeldefehler werden an der Cognito-Adaptergrenze in neutrale deutsche Meldungen übersetzt; Provider-/Lambda-Rohtexte werden nicht in der UI angezeigt.
 
