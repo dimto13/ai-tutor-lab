@@ -12,22 +12,18 @@ import { passwordPolicyError } from "../src/auth/passwordPolicy.ts";
 type AuthApi = NonNullable<AmplifyCognitoClientOptions["authApi"]>;
 
 test("password rules name exactly what is missing (#648)", () => {
-  assert.equal(passwordPolicyError("Lernen-2026"), null);
-  assert.equal(passwordPolicyError("Lernen 2026"), null);
-
-  const missingSymbol = passwordPolicyError("Lernen2026");
-  assert.match(missingSymbol ?? "", /Sonderzeichen/);
-  assert.doesNotMatch(missingSymbol ?? "", /Ziffer|Großbuchstabe|Kleinbuchstabe|8 Zeichen/);
+  const missingNumber = passwordPolicyError("Lernen-jetzt");
+  assert.match(missingNumber ?? "", /Ziffer/);
+  assert.doesNotMatch(missingNumber ?? "", /Großbuchstabe|Kleinbuchstabe|8 Zeichen/);
 
   assert.match(passwordPolicyError("Ab1!") ?? "", /mindestens 8 Zeichen/);
   assert.match(passwordPolicyError("lernen-2026") ?? "", /Großbuchstabe/);
   assert.match(passwordPolicyError("LERNEN-2026") ?? "", /Kleinbuchstabe/);
-  assert.match(passwordPolicyError("Lernen-jetzt") ?? "", /Ziffer/);
 });
 
-test("characters the provider does not count as symbols are not accepted as such", () => {
-  for (const password of ["Lernen2026§", "Lernen2026€", "Lernen2026ä", "Lernen2026 "]) {
-    assert.match(passwordPolicyError(password) ?? "", /Sonderzeichen/, password);
+test("generated passwords are accepted with and without symbols (#648)", () => {
+  for (const password of ["k7RmQz2vXp9LtWd", "hacvyz-5Wuqde-binrys", "aB3$kL9!xQ2#"]) {
+    assert.equal(passwordPolicyError(password), null, password);
   }
 });
 

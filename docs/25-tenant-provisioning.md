@@ -42,7 +42,7 @@ Damit ist die Provisionierung Bestandteil des reproduzierbaren Amplify-Deploymen
 
 ## Fehlerdarstellung
 
-Die Passwortregeln stehen in `apps/web/src/auth/passwordPolicy.ts` und werden vor dem Absenden angezeigt und geprüft. Maßgeblich bleibt die Cognito-Passwortrichtlinie; wer sie ändert, passt diese Datei mit an.
+Die Passwortregeln stehen in `apps/web/src/auth/passwordPolicy.ts` und werden vor dem Absenden angezeigt und geprüft. Verlangt werden mindestens 8 Zeichen, Groß- und Kleinbuchstaben und eine Ziffer; Sonderzeichen sind erlaubt, aber nicht Pflicht, damit Passwortgeneratoren funktionieren. Maßgeblich bleibt die Cognito-Passwortrichtlinie in `amplify/backend.ts`; wer sie ändert, passt beide Stellen an.
 
 Registrierungs-, Bestätigungs- und Anmeldefehler werden an der Cognito-Adaptergrenze in neutrale deutsche Meldungen übersetzt; Provider-/Lambda-Rohtexte werden nicht in der UI angezeigt.
 

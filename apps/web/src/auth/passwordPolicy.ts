@@ -2,10 +2,11 @@
  * Password rules of the platform account, shown before a password is submitted.
  *
  * The auth provider stays authoritative and rejects non-compliant passwords itself. These rules
- * mirror the deployed policy so that learners see the reason instead of a generic failure (#648).
+ * mirror the policy in amplify/backend.ts so that learners see the reason instead of a generic
+ * failure. Symbols are allowed but not required, because password generators often omit them (#648).
  */
 export interface PasswordRule {
-  id: "length" | "uppercase" | "lowercase" | "number" | "symbol";
+  id: "length" | "uppercase" | "lowercase" | "number";
   label: string;
   isMet: (password: string) => boolean;
 }
@@ -23,14 +24,6 @@ export const passwordRules: readonly PasswordRule[] = [
     isMet: (password) => /[a-z]/.test(password),
   },
   { id: "number", label: "eine Ziffer", isMet: (password) => /[0-9]/.test(password) },
-  {
-    id: "symbol",
-    label: "ein Sonderzeichen, z. B. ! ? # - _",
-    // Only these characters count as symbols; for example "§" and "€" do not. A space counts
-    // unless it is the first or last character.
-    isMet: (password) =>
-      /[\^$*.[\]{}()?"!@#%&/\\,><':;|_~`=+-]/.test(password) || /\S +\S/.test(password),
-  },
 ];
 
 export function passwordPolicyError(password: string): string | null {
