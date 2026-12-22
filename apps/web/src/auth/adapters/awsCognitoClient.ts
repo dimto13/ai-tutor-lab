@@ -1,6 +1,7 @@
 import { Amplify } from "aws-amplify";
 import { cognitoUserPoolsTokenProvider } from "aws-amplify/auth/cognito";
 import {
+  confirmSignIn,
   confirmSignUp as amplifyConfirmSignUp,
   fetchAuthSession,
   fetchUserAttributes,
@@ -22,7 +23,8 @@ export interface CognitoSessionSnapshot {
   expiresAt: string | null;
 }
 
-export type CognitoSignInOutcome = "done" | "confirm_sign_up" | "requires_action";
+export type CognitoSignInOutcome =
+  "done" | "confirm_sign_up" | "new_password_required" | "requires_action";
 
 export type CognitoSignUpOutcome =
   | {
@@ -39,6 +41,7 @@ export type CognitoSignUpOutcome =
 export interface CognitoAuthClient {
   getSession(forceRefresh?: boolean): Promise<CognitoSessionSnapshot | null>;
   signInWithPassword(identifier: string, password: string): Promise<CognitoSignInOutcome>;
+  completeNewPassword(newPassword: string): Promise<CognitoSignInOutcome>;
   signInWithOidc(providerId: string): Promise<void>;
   signUpWithPassword(email: string, password: string): Promise<CognitoSignUpOutcome>;
   confirmSignUp(email: string, confirmationCode: string): Promise<"done" | "requires_action">;
@@ -56,6 +59,7 @@ export interface AmplifyCognitoClientOptions {
     fetchAuthSession: typeof fetchAuthSession;
     fetchUserAttributes: typeof fetchUserAttributes;
     signIn: typeof signIn;
+    confirmSignIn: typeof confirmSignIn;
     signOut: typeof signOut;
   }>;
 }
@@ -89,6 +93,19 @@ function isAlreadyAuthenticatedError(error: unknown): boolean {
     "name" in error &&
     error.name === "UserAlreadyAuthenticatedException"
   );
+}
+
+function signInOutcome(result: Awaited<ReturnType<typeof signIn>>): CognitoSignInOutcome {
+  if (result.isSignedIn || result.nextStep.signInStep === "DONE") return "done";
+  switch (result.nextStep.signInStep) {
+    case "CONFIRM_SIGN_UP":
+      return "confirm_sign_up";
+    // Accounts created by an administrator start with a temporary password (#648).
+    case "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED":
+      return "new_password_required";
+    default:
+      return "requires_action";
+  }
 }
 
 function stringClaim(value: unknown): string | null {
@@ -177,6 +194,7 @@ export function createAmplifyCognitoClient(
     fetchAuthSession,
     fetchUserAttributes,
     signIn,
+    confirmSignIn,
     signOut,
     ...options.authApi,
   };
@@ -269,9 +287,12 @@ export function createAmplifyCognitoClient(
         if (cachedSession) throw error;
         result = await authenticate();
       }
-      if (result.isSignedIn || result.nextStep.signInStep === "DONE") return "done";
-      if (result.nextStep.signInStep === "CONFIRM_SIGN_UP") return "confirm_sign_up";
-      return "requires_action";
+      return signInOutcome(result);
+    },
+
+    async completeNewPassword(newPassword) {
+      await ensureConfigured();
+      return signInOutcome(await authApi.confirmSignIn({ challengeResponse: newPassword }));
     },
 
     async signInWithOidc(providerId) {

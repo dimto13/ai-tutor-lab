@@ -2,10 +2,12 @@ import { GraduationCap } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { useAuth } from "./AuthContext";
+import { passwordPolicyError, passwordRules } from "./passwordPolicy";
 
 export type AuthPanelMode = "sign-in" | "register";
 type RegistrationStep = "credentials" | "confirmation";
-type AuthAction = "sign-in" | "register" | "confirm" | "resend";
+type SignInStep = "credentials" | "new-password";
+type AuthAction = "sign-in" | "new-password" | "register" | "confirm" | "resend";
 
 function ErrorMessage({ message }: { message: string }) {
   return (
@@ -18,9 +20,73 @@ function ErrorMessage({ message }: { message: string }) {
   );
 }
 
+/** Shared by registration and the first sign-in with an initial password. */
+function NewPasswordFields({
+  label,
+  password,
+  confirmation,
+  onPasswordChange,
+  onConfirmationChange,
+}: {
+  label: string;
+  password: string;
+  confirmation: string;
+  onPasswordChange: (value: string) => void;
+  onConfirmationChange: (value: string) => void;
+}) {
+  const inputClassName =
+    "mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring";
+
+  return (
+    <>
+      <div>
+        <label className="block text-sm text-foreground">
+          {label}
+          <input
+            type="password"
+            autoComplete="new-password"
+            required
+            aria-describedby="password-rules"
+            value={password}
+            onChange={(event) => onPasswordChange(event.target.value)}
+            className={inputClassName}
+          />
+        </label>
+        <div id="password-rules" className="mt-2 text-xs text-muted-foreground">
+          <p>Das Passwort braucht:</p>
+          <ul className="mt-1 space-y-0.5">
+            {passwordRules.map((rule) => {
+              const met = rule.isMet(password);
+              return (
+                <li key={rule.id} className={met ? "text-foreground" : undefined}>
+                  <span aria-hidden="true">{met ? "✓" : "○"}</span> {rule.label}
+                  {met ? <span className="sr-only"> (erfüllt)</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+
+      <label className="block text-sm text-foreground">
+        {label} wiederholen
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          value={confirmation}
+          onChange={(event) => onConfirmationChange(event.target.value)}
+          className={inputClassName}
+        />
+      </label>
+    </>
+  );
+}
+
 export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPanelMode }) {
   const auth = useAuth();
   const [mode, setMode] = useState<AuthPanelMode>(initialMode);
+  const [signInStep, setSignInStep] = useState<SignInStep>("credentials");
   const [registrationStep, setRegistrationStep] = useState<RegistrationStep>("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,6 +101,7 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
 
   useEffect(() => {
     setMode(initialMode);
+    setSignInStep("credentials");
     setRegistrationStep("credentials");
     setLocalError(null);
     setNotice(null);
@@ -55,6 +122,7 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
 
   const switchToSignIn = (registeredEmail?: string, nextNotice?: string) => {
     setMode("sign-in");
+    setSignInStep("credentials");
     setRegistrationStep("credentials");
     if (registeredEmail) setEmail(registeredEmail);
     setPassword("");
@@ -107,7 +175,33 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
       if (result.status === "confirmation_required") {
         setLastAuthAction(null);
         await resendConfirmationCode(result.email);
+      } else if (result.status === "new_password_required") {
+        setLastAuthAction(null);
+        setPassword("");
+        setPasswordConfirmation("");
+        setSignInStep("new-password");
       }
+    } catch {
+      // AuthProvider exposes the normalized error below the form.
+    }
+  };
+
+  const newPasswordIsValid = () => {
+    const problem =
+      passwordPolicyError(password) ??
+      (password === passwordConfirmation ? null : "Die Passwörter stimmen nicht überein.");
+    setLocalError(problem);
+    if (problem) setLastAuthAction(null);
+    return problem === null;
+  };
+
+  const submitNewPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isLoading || !newPasswordIsValid()) return;
+    setNotice(null);
+    setLastAuthAction("new-password");
+    try {
+      await auth.completeNewPassword({ newPassword: password });
     } catch {
       // AuthProvider exposes the normalized error below the form.
     }
@@ -115,15 +209,7 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
 
   const submitRegistration = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isLoading) return;
-
-    if (password !== passwordConfirmation) {
-      setLocalError("Die Passwörter stimmen nicht überein.");
-      setLastAuthAction(null);
-      return;
-    }
-
-    setLocalError(null);
+    if (isLoading || !newPasswordIsValid()) return;
     setNotice(null);
     setLastAuthAction("register");
     const normalizedEmail = email.trim();
@@ -182,7 +268,8 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
 
   const visibleAuthError =
     auth.error &&
-    ((mode === "sign-in" && lastAuthAction === "sign-in") ||
+    ((mode === "sign-in" &&
+      lastAuthAction === (signInStep === "credentials" ? "sign-in" : "new-password")) ||
       (mode === "register" &&
         ((registrationStep === "credentials" && lastAuthAction === "register") ||
           (registrationStep === "confirmation" &&
@@ -192,7 +279,9 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
 
   const subtitle =
     mode === "sign-in"
-      ? "Mit deinem Lernkonto anmelden"
+      ? signInStep === "credentials"
+        ? "Mit deinem Lernkonto anmelden"
+        : "Eigenes Passwort festlegen"
       : registrationStep === "credentials"
         ? "Neues Lernkonto registrieren"
         : "E-Mail-Adresse bestätigen";
@@ -219,7 +308,45 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
           </p>
         ) : null}
 
-        {mode === "sign-in" ? (
+        {mode === "sign-in" && signInStep === "new-password" ? (
+          <>
+            <p className="mt-6 text-sm leading-6 text-muted-foreground">
+              Du hast dich mit einem Startpasswort angemeldet. Lege jetzt dein eigenes Passwort
+              fest.
+            </p>
+            <form className="mt-4 space-y-4" onSubmit={(event) => void submitNewPassword(event)}>
+              <NewPasswordFields
+                label="Neues Passwort"
+                password={password}
+                confirmation={passwordConfirmation}
+                onPasswordChange={setPassword}
+                onConfirmationChange={setPasswordConfirmation}
+              />
+
+              {localError ? <ErrorMessage message={localError} /> : null}
+              {visibleAuthError ? <ErrorMessage message={visibleAuthError} /> : null}
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                aria-busy={isLoading}
+                className="w-full rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isLoading ? "Passwort wird gespeichert …" : "Passwort speichern und anmelden"}
+              </button>
+            </form>
+            <p className="mt-5 text-center text-xs text-muted-foreground">
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => switchToSignIn()}
+                className="font-medium text-accent hover:underline disabled:opacity-60"
+              >
+                Zurück zur Anmeldung
+              </button>
+            </p>
+          </>
+        ) : mode === "sign-in" ? (
           <>
             <form className="mt-6 space-y-4" onSubmit={(event) => void submitSignIn(event)}>
               <label className="block text-sm text-foreground">
@@ -303,29 +430,13 @@ export function SignInPanel({ initialMode = "sign-in" }: { initialMode?: AuthPan
                 />
               </label>
 
-              <label className="block text-sm text-foreground">
-                Passwort
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring"
-                />
-              </label>
-
-              <label className="block text-sm text-foreground">
-                Passwort wiederholen
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  value={passwordConfirmation}
-                  onChange={(event) => setPasswordConfirmation(event.target.value)}
-                  className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring"
-                />
-              </label>
+              <NewPasswordFields
+                label="Passwort"
+                password={password}
+                confirmation={passwordConfirmation}
+                onPasswordChange={setPassword}
+                onConfirmationChange={setPasswordConfirmation}
+              />
 
               {localError ? <ErrorMessage message={localError} /> : null}
               {visibleAuthError ? <ErrorMessage message={visibleAuthError} /> : null}

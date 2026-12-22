@@ -35,8 +35,16 @@ export type SignInResult =
       email: string;
     }
   | {
+      /** The account still has an initial password; continue with completeNewPassword. */
+      status: "new_password_required";
+    }
+  | {
       status: "redirecting";
     };
+
+export interface CompleteNewPasswordRequest {
+  newPassword: string;
+}
 
 export interface SignUpRequest {
   email: string;
@@ -78,6 +86,8 @@ export interface AuthService {
   getSession(): Promise<AuthSession | null>;
   refreshSession(): Promise<AuthSession | null>;
   signIn(request: SignInRequest): Promise<SignInResult>;
+  /** Finishes a sign-in that returned `new_password_required`. */
+  completeNewPassword(request: CompleteNewPasswordRequest): Promise<SignInResult>;
   signUp(request: SignUpRequest): Promise<SignUpResult>;
   confirmSignUp(request: ConfirmSignUpRequest): Promise<void>;
   resendSignUpCode(request: ResendSignUpCodeRequest): Promise<ResendSignUpCodeResult>;

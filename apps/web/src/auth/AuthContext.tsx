@@ -11,6 +11,7 @@ import {
 import type {
   AuthService,
   AuthSession,
+  CompleteNewPasswordRequest,
   ConfirmSignUpRequest,
   ResendSignUpCodeRequest,
   ResendSignUpCodeResult,
@@ -28,6 +29,7 @@ export interface AuthContextValue {
   error: string | null;
   refresh: () => Promise<void>;
   signIn: (request: SignInRequest) => Promise<SignInResult>;
+  completeNewPassword: (request: CompleteNewPasswordRequest) => Promise<SignInResult>;
   signUp: (request: SignUpRequest) => Promise<SignUpResult>;
   confirmSignUp: (request: ConfirmSignUpRequest) => Promise<void>;
   resendSignUpCode: (request: ResendSignUpCodeRequest) => Promise<ResendSignUpCodeResult>;
@@ -73,29 +75,36 @@ export function AuthProvider({ service, children }: { service: AuthService; chil
     void loadSession(false);
   }, [loadSession]);
 
-  const signIn = useCallback(
-    async (request: SignInRequest) => {
-      setStatus("loading");
-      setError(null);
+  const runSignIn = useCallback(async (operation: () => Promise<SignInResult>) => {
+    setStatus("loading");
+    setError(null);
 
-      try {
-        const result = await service.signIn(request);
-        if (result.status === "authenticated") {
-          setSession(result.session);
-          setStatus("authenticated");
-        } else if (result.status === "confirmation_required") {
-          setSession(null);
-          setStatus("anonymous");
-        }
-        return result;
-      } catch (cause) {
+    try {
+      const result = await operation();
+      if (result.status === "authenticated") {
+        setSession(result.session);
+        setStatus("authenticated");
+      } else if (result.status !== "redirecting") {
         setSession(null);
-        setError(messageOf(cause));
         setStatus("anonymous");
-        throw cause;
       }
-    },
-    [service],
+      return result;
+    } catch (cause) {
+      setSession(null);
+      setError(messageOf(cause));
+      setStatus("anonymous");
+      throw cause;
+    }
+  }, []);
+
+  const signIn = useCallback(
+    (request: SignInRequest) => runSignIn(() => service.signIn(request)),
+    [runSignIn, service],
+  );
+
+  const completeNewPassword = useCallback(
+    (request: CompleteNewPasswordRequest) => runSignIn(() => service.completeNewPassword(request)),
+    [runSignIn, service],
   );
 
   const signUp = useCallback(
@@ -176,12 +185,24 @@ export function AuthProvider({ service, children }: { service: AuthService; chil
       error,
       refresh,
       signIn,
+      completeNewPassword,
       signUp,
       confirmSignUp,
       resendSignUpCode,
       signOut,
     }),
-    [status, session, error, refresh, signIn, signUp, confirmSignUp, resendSignUpCode, signOut],
+    [
+      status,
+      session,
+      error,
+      refresh,
+      signIn,
+      completeNewPassword,
+      signUp,
+      confirmSignUp,
+      resendSignUpCode,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
